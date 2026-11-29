@@ -5,7 +5,7 @@ import {
   toggleWidgetVisible,
   resetWidgetVisibility,
 } from "./widget-visibility.ts";
-import { DISCUSS_BLOCKED_TOOLS } from "./tools.ts";
+import { KB_WRITE_TOOLS, PROJECT_WRITE_TOOLS } from "./tools.ts";
 import { buildPhasePrompt } from "./prompt.ts";
 import { runDiscussion } from "./discuss.ts";
 import { runImplement } from "./implement.ts";
@@ -86,9 +86,10 @@ export default function (pi: ExtensionAPI): void {
   void registerImplementerActivityRenderer(pi);
 
   // ── Phase-based tool gate ──────────────────────────────────
-  // Gated phases (discussing, finalizing) block write-capable tools
-  // with a phase-aware message. Tools stay in the active set so the
-  // model gets an explanation instead of "tool not found".
+  // discussing/finalizing: project files are read-only, but knowledge-base
+  // capture stays allowed. implementing: no knowledge-base writes.
+  // Tools stay in the active set so the model gets an explanation instead
+  // of "tool not found".
   pi.on("tool_call", async (event, ctx) => {
     // T8: bash git-commit guardrail — runs in every phase, before the
     // phase gate, so `git commit` only ever lands via commit_changes.
@@ -98,19 +99,31 @@ export default function (pi: ExtensionAPI): void {
     const currentState = loadState(ctx);
     if (!currentState) return;
     const phase = currentState.phase;
-    if (phase !== "discussing" && phase !== "finalizing") return;
 
-    if (
-      isToolCallEventType("write", event) ||
-      isToolCallEventType("edit", event) ||
-      DISCUSS_BLOCKED_TOOLS.includes(event.toolName)
-    ) {
+    if (phase === "discussing" || phase === "finalizing") {
+      const isProjectWrite =
+        isToolCallEventType("write", event) ||
+        isToolCallEventType("edit", event) ||
+        PROJECT_WRITE_TOOLS.includes(event.toolName);
+      if (!isProjectWrite) return;
+
       const userCommand = phase === "discussing" ? "/finalize" : "/implement";
       return {
         block: true,
         reason:
-          `The '${phase}' phase is read-only: write, edit, PARA-doc and commit tools are gated. ` +
+          `Project files are read-only in the '${phase}' phase: write, edit and commit tools are gated. ` +
+          `Knowledge-base capture is allowed — use stage_para_docs, then ingest_para_outbox. ` +
           `Wait for the user to run ${userCommand}.`,
+      };
+    }
+
+    if (phase === "implementing" && KB_WRITE_TOOLS.includes(event.toolName)) {
+      return {
+        block: true,
+        reason:
+          `The 'implementing' phase does not write to the knowledge base. ` +
+          `KB writes belong to planning — run /discuss. ` +
+          `After the contract is done, run /para-ingest to land staged captures manually.`,
       };
     }
   });

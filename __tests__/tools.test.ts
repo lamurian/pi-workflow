@@ -1,44 +1,74 @@
 import { describe, it } from "vitest";
 import assert from "node:assert/strict";
 import * as toolsModule from "../extensions/tools.ts";
-import { DISCUSS_BLOCKED_TOOLS } from "../extensions/tools.ts";
+import { KB_WRITE_TOOLS, PROJECT_WRITE_TOOLS } from "../extensions/tools.ts";
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// DISCUSS_BLOCKED_TOOLS
+// PROJECT_WRITE_TOOLS
 // ═══════════════════════════════════════════════════════════════════════════════
 
-describe("DISCUSS_BLOCKED_TOOLS", () => {
-  it("deny-lists write, edit, PARA mutators, commit_changes and run_precommit_check", () => {
-    const expected = [
-      "write",
-      "edit",
+describe("PROJECT_WRITE_TOOLS", () => {
+  it("lists exactly write, edit, commit_changes and run_precommit_check", () => {
+    assert.deepEqual(
+      [...PROJECT_WRITE_TOOLS],
+      ["write", "edit", "commit_changes", "run_precommit_check"],
+      "project write group must hold exactly the four project writers",
+    );
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// KB_WRITE_TOOLS
+// ═══════════════════════════════════════════════════════════════════════════════
+
+describe("KB_WRITE_TOOLS", () => {
+  it("lists exactly the five live paradocs write tools", () => {
+    assert.deepEqual(
+      [...KB_WRITE_TOOLS],
+      [
+        "stage_para_docs",
+        "ingest_para_outbox",
+        "validate_frontmatter",
+        "check_frontmatter",
+        "standardize_frontmatter",
+      ],
+      "KB write group must hold exactly the live paradocs writers",
+    );
+  });
+
+  it("no longer lists the retired paradocs mutators", () => {
+    for (const name of [
       "create_para_doc",
       "update_para_doc",
       "batch_create_para_docs",
       "expand_bullet_points",
-      "standardize_frontmatter",
-      "commit_changes",
-      "run_precommit_check",
-    ];
-    for (const name of expected) {
-      assert.ok(
-        DISCUSS_BLOCKED_TOOLS.includes(name),
-        `${name} should be in the deny list`,
-      );
+    ]) {
+      assert.ok(!KB_WRITE_TOOLS.includes(name), `${name} no longer exists`);
     }
   });
+});
 
-  it("no longer deny-lists commit_amend", () => {
-    assert.ok(
-      !DISCUSS_BLOCKED_TOOLS.includes("commit_amend"),
-      "commit_amend should not be in the deny list",
-    );
+// ═══════════════════════════════════════════════════════════════════════════════
+// Group shape
+// ═══════════════════════════════════════════════════════════════════════════════
+
+describe("gate groups", () => {
+  it("shares no tool name between the two groups", () => {
+    const overlap = PROJECT_WRITE_TOOLS.filter((name) => KB_WRITE_TOOLS.includes(name));
+    assert.deepEqual(overlap, [], "the groups must be disjoint");
   });
 
-  it("is a flat list of tool names", () => {
-    assert.ok(Array.isArray(DISCUSS_BLOCKED_TOOLS));
-    for (const name of DISCUSS_BLOCKED_TOOLS) {
-      assert.equal(typeof name, "string");
+  it("no longer exports DISCUSS_BLOCKED_TOOLS", () => {
+    const mod = toolsModule as unknown as Record<string, unknown>;
+    assert.equal(mod["DISCUSS_BLOCKED_TOOLS"], undefined);
+  });
+
+  it("exports both groups as flat lists of tool names", () => {
+    for (const group of [PROJECT_WRITE_TOOLS, KB_WRITE_TOOLS]) {
+      assert.ok(Array.isArray(group));
+      for (const name of group) {
+        assert.equal(typeof name, "string");
+      }
     }
   });
 });

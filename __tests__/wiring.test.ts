@@ -114,13 +114,57 @@ describe("index.ts workflow wiring", () => {
     assert.equal(await toolCall(writeEvent, ctxFor("idle")), undefined, "write allowed in idle");
   });
 
-  it("blocks commit tools and PARA mutators in gated phases", async () => {
+  it("allows knowledge-base capture while blocking project writers in gated phases", async () => {
     const pi = mockPi();
     const toolCall = await getToolCallHandler(pi);
 
-    for (const toolName of ["commit_changes", "create_para_doc"]) {
-      const block = await toolCall({ toolName, input: {} }, ctxFor("finalizing"));
-      assert.equal(block?.block, true, `${toolName} must be blocked in finalizing`);
+    for (const phase of ["discussing", "finalizing"]) {
+      for (const toolName of ["write", "edit", "commit_changes", "run_precommit_check"]) {
+        const block = await toolCall({ toolName, input: {} }, ctxFor(phase));
+        assert.equal(block?.block, true, `${toolName} must be blocked in ${phase}`);
+        assert.match(block!.reason!, new RegExp(phase));
+        assert.match(block!.reason!, /project files are read-only/i);
+        assert.match(block!.reason!, /stage_para_docs/);
+        assert.match(block!.reason!, /ingest_para_outbox/);
+      }
+
+      for (const toolName of ["stage_para_docs", "ingest_para_outbox"]) {
+        const result = await toolCall({ toolName, input: {} }, ctxFor(phase));
+        assert.equal(result, undefined, `${toolName} must be allowed in ${phase}`);
+      }
+    }
+  });
+
+  it("blocks the whole knowledge-base write group while implementing", async () => {
+    const pi = mockPi();
+    const toolCall = await getToolCallHandler(pi);
+
+    for (const toolName of [
+      "stage_para_docs",
+      "ingest_para_outbox",
+      "validate_frontmatter",
+      "check_frontmatter",
+      "standardize_frontmatter",
+    ]) {
+      const block = await toolCall({ toolName, input: {} }, ctxFor("implementing"));
+      assert.equal(block?.block, true, `${toolName} must be blocked in implementing`);
+      assert.match(block!.reason!, /\/discuss/);
+      assert.match(block!.reason!, /\/para-ingest/);
+    }
+
+    for (const toolName of [
+      "search_para_docs",
+      "gather_evidence",
+      "get_evidence",
+      "verify_quote",
+      "verify_source",
+      "resolve_citation",
+      "list_para_tags",
+      "write",
+      "edit",
+    ]) {
+      const result = await toolCall({ toolName, input: {} }, ctxFor("implementing"));
+      assert.equal(result, undefined, `${toolName} must stay allowed in implementing`);
     }
   });
 

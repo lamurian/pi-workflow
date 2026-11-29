@@ -11,7 +11,7 @@ import {
   runPrecommitCheck,
 } from "../extensions/precommit-check.ts";
 import { getCommitTimeoutMs } from "../extensions/git-ops.ts";
-import { DISCUSS_BLOCKED_TOOLS } from "../extensions/tools.ts";
+import { PROJECT_WRITE_TOOLS } from "../extensions/tools.ts";
 import { loadContent } from "../extensions/utils.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { WorkflowState } from "../extensions/state.ts";
@@ -296,8 +296,8 @@ describe("run_precommit_check tool", () => {
     assert.ok(names.includes("run_precommit_check"));
   });
 
-  it("is listed in DISCUSS_BLOCKED_TOOLS", () => {
-    assert.ok(DISCUSS_BLOCKED_TOOLS.includes("run_precommit_check"));
+  it("is listed in PROJECT_WRITE_TOOLS", () => {
+    assert.ok(PROJECT_WRITE_TOOLS.includes("run_precommit_check"));
   });
 
   it("errors outside the implementing phase", async () => {
