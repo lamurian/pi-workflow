@@ -40,7 +40,7 @@ const DEFAULT_ACTIVE_TOOLS = [
   "ls",
   "write",
   "edit",
-  "create_para_doc",
+  "stage_para_docs",
   "commit_changes",
 ];
 
@@ -161,14 +161,14 @@ describe("phase-discuss prompt", () => {
     assert.ok(content.length > 100, "prompt content should be substantial");
     assert.match(content, /Phase: Discuss/);
     assert.match(content, /Clarify first/);
-    assert.match(content, /Do \*\*NOT\*\* write or edit any files/);
+    assert.match(content, /Do \*\*NOT\*\* write or edit project files/);
   });
 
   it("buildPhasePrompt('discussing') returns the discuss prompt", async () => {
     const prompt = await buildPhasePrompt("discussing");
     assert.match(prompt, /Phase: Discuss/);
     assert.match(prompt, /Clarify first/);
-    assert.match(prompt, /Do \*\*NOT\*\* write or edit any files/);
+    assert.match(prompt, /Do \*\*NOT\*\* write or edit project files/);
     // Questionnaire section should NOT appear for discussing phase
     assert.doesNotMatch(prompt, /Questionnaire/);
   });
@@ -194,19 +194,27 @@ describe("phase-discuss prompt", () => {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 describe("phase prompts declare tool availability (T4)", () => {
-  it("phase-discussing.md declares read-only gating and wait-for-user", async () => {
+  it("phase-discussing.md declares project read-only gating, KB capture and wait-for-user", async () => {
     const content = await loadContent("phase-discussing.md");
     assert.match(content, /## Tools/);
-    assert.match(content, /read-only/);
+    assert.match(content, /project files are read-only/i);
+    assert.match(content, /stage_para_docs/);
+    assert.match(content, /ingest_para_outbox/);
+    assert.match(content, /KNOWLEDGE_DIR/);
+    assert.doesNotMatch(content, /Do \*\*NOT\*\* write or edit any files/);
+    assert.doesNotMatch(content, /PARA-doc/);
     assert.match(content, /wait for the user to run `\/finalize`/);
-    assert.match(content, /Do \*\*NOT\*\* write or edit any files/);
   });
 
   it("phase-finalizing.md is loaded for the finalizing phase and declares gating", async () => {
     const prompt = await buildPhasePrompt("finalizing");
     assert.match(prompt, /Phase: Finalizing/);
-    assert.match(prompt, /read-only/);
+    assert.match(prompt, /project files are read-only/i);
     assert.match(prompt, /save_task/);
+    assert.match(prompt, /only project write path/);
+    assert.match(prompt, /stage_para_docs/);
+    assert.match(prompt, /ingest_para_outbox/);
+    assert.match(prompt, /KNOWLEDGE_DIR/);
     assert.match(prompt, /wait for them to run `\/implement`/);
   });
 
@@ -375,8 +383,8 @@ describe("runDiscussion", () => {
     const prompt = await buildPhasePrompt("discussing");
     assert.match(
       prompt,
-      /Do \*\*NOT\*\* write or edit any files/,
-      "the phase prompt should forbid file writes",
+      /Do \*\*NOT\*\* write or edit project files/,
+      "the phase prompt should forbid project file writes",
     );
   });
 });
@@ -846,7 +854,7 @@ describe("before_agent_start stale-state prevention", () => {
     // call buildPhasePrompt with the loaded phase
     const prompt = await buildPhasePrompt("discussing");
     assert.match(prompt, /Phase: Discuss/);
-    assert.match(prompt, /Do \*\*NOT\*\* write or edit any files/);
+    assert.match(prompt, /Do \*\*NOT\*\* write or edit project files/);
   });
 });
 

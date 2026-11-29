@@ -13,7 +13,7 @@ const ACTIVE_TOOLS = [
   "ls",
   "write",
   "edit",
-  "create_para_doc",
+  "stage_para_docs",
   "commit_changes",
 ];
 
