@@ -123,7 +123,7 @@ export function formatPrecommitResult(result: PrecommitCheckResult): string {
  *
  * Stages all changes and runs the project's pre-commit hook from the main
  * process, bypassing the unit sandbox's git-write restrictions. Errors
- * outside the implementing phase; also listed in DISCUSS_BLOCKED_TOOLS so
+ * outside the implementing phase; also listed in PROJECT_WRITE_TOOLS so
  * the phase gate blocks it during /discuss and /finalize.
  *
  * @param pi - ExtensionAPI reference.
