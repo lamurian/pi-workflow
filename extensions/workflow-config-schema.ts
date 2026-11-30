@@ -59,12 +59,44 @@ export interface TimeoutsConfig {
 /** Timeouts keys that must be positive integers. */
 export const TIMEOUT_KEYS = ["commitMs", "suiteMs", "implementMs"] as const;
 
+/** Cognoscere research depths, from cheapest to most thorough. */
+export const COGNOSCERE_DEPTHS = ["quick", "standard", "deep"] as const;
+
+/** Pi thinking levels accepted for the cognoscere child. */
+export const COGNOSCERE_THINKING_LEVELS = ["minimal", "low", "medium", "high", "xhigh"] as const;
+
+/** Cognoscere keys that must be positive integers. */
+export const COGNOSCERE_POSITIVE_INT_KEYS = [
+  "timeoutMs",
+  "maxCallsPerPhase",
+  "maxConcurrency",
+] as const;
+
+/** Knowledge-base research (cognoscere tool) configuration. */
+export interface CognoscereConfig {
+  /** Enable the cognoscere tool. @default true */
+  enabled?: boolean;
+  /** Default research depth. @default "standard" */
+  defaultDepth?: (typeof COGNOSCERE_DEPTHS)[number];
+  /** Thinking level for the research child. @default "medium" */
+  thinking?: (typeof COGNOSCERE_THINKING_LEVELS)[number];
+  /** Child timeout budget in milliseconds. @default 300000 */
+  timeoutMs?: number;
+  /** Per-phase spawn cap. @default 6 */
+  maxCallsPerPhase?: number;
+  /** Parallel read-only child cap, at most 3. @default 3 */
+  maxConcurrency?: number;
+  /** Allow the child to ingest staged notes into the KB. @default true */
+  allowIngest?: boolean;
+}
+
 /** Top-level workflow configuration from workflow.json. */
 export interface WorkflowConfig {
   timeouts?: TimeoutsConfig;
   brainstorm?: BrainstormConfig;
   implement?: ImplementConfig;
   finalize?: FinalizeConfig;
+  cognoscere?: CognoscereConfig;
 }
 
 /** Finalize keys that must be positive integers. */
@@ -162,6 +194,36 @@ export function validateWorkflowConfig(config: unknown): string[] {
         if (typeof v !== "number" || !Number.isInteger(v) || v < 1) {
           errors.push(`timeouts.${k}: expected positive integer`);
         }
+      }
+    }
+  }
+  const cog = config.cognoscere;
+  if (cog !== undefined) {
+    if (!isObj(cog)) errors.push("cognoscere: expected object");
+    else {
+      if (cog.enabled !== undefined && typeof cog.enabled !== "boolean") {
+        errors.push("cognoscere.enabled: expected boolean");
+      }
+      if (cog.allowIngest !== undefined && typeof cog.allowIngest !== "boolean") {
+        errors.push("cognoscere.allowIngest: expected boolean");
+      }
+      if (cog.defaultDepth !== undefined && !COGNOSCERE_DEPTHS.includes(cog.defaultDepth as never)) {
+        errors.push(`cognoscere.defaultDepth: expected ${COGNOSCERE_DEPTHS.map((d) => `"${d}"`).join(", ")}`);
+      }
+      if (cog.thinking !== undefined && !COGNOSCERE_THINKING_LEVELS.includes(cog.thinking as never)) {
+        errors.push(
+          `cognoscere.thinking: expected ${COGNOSCERE_THINKING_LEVELS.map((t) => `"${t}"`).join(", ")}`,
+        );
+      }
+      for (const k of COGNOSCERE_POSITIVE_INT_KEYS) {
+        const v = cog[k];
+        if (v === undefined) continue;
+        if (typeof v !== "number" || !Number.isInteger(v) || v < 1) {
+          errors.push(`cognoscere.${k}: expected positive integer`);
+        }
+      }
+      if (typeof cog.maxConcurrency === "number" && Number.isInteger(cog.maxConcurrency) && cog.maxConcurrency > 3) {
+        errors.push("cognoscere.maxConcurrency: expected integer at most 3");
       }
     }
   }

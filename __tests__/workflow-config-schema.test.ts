@@ -57,6 +57,35 @@ describe("validateWorkflowConfig", () => {
     }
   });
 
+  it("accepts a complete cognoscere block", () => {
+    assert.deepEqual(
+      validateWorkflowConfig({
+        cognoscere: {
+          enabled: true,
+          defaultDepth: "standard",
+          thinking: "high",
+          timeoutMs: 300000,
+          maxCallsPerPhase: 6,
+          maxConcurrency: 3,
+          allowIngest: true,
+        },
+      }),
+      [],
+    );
+  });
+
+  it("rejects non-boolean cognoscere.enabled and unknown thinking level", () => {
+    const errs = validateWorkflowConfig({ cognoscere: { enabled: "yes", thinking: "max" } });
+    assert.ok(errs.some((e) => e.startsWith("cognoscere.enabled")), errs.join("; "));
+    assert.ok(errs.some((e) => e.startsWith("cognoscere.thinking")), errs.join("; "));
+  });
+
+  it("rejects non-positive timeoutMs and maxConcurrency above 3", () => {
+    const errs = validateWorkflowConfig({ cognoscere: { timeoutMs: 0, maxConcurrency: 4 } });
+    assert.ok(errs.some((e) => e.startsWith("cognoscere.timeoutMs")), errs.join("; "));
+    assert.ok(errs.some((e) => e.startsWith("cognoscere.maxConcurrency")), errs.join("; "));
+  });
+
   it("keeps paths.ts at or below 300 lines", () => {
     const src = fs.readFileSync(path.join(__dirname, "..", "extensions", "paths.ts"), "utf-8");
     assert.ok(src.split("\n").length <= 300);
