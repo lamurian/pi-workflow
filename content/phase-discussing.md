@@ -8,6 +8,8 @@ Project files are read-only in this phase: `write`, `edit`, `commit_changes`, an
 
 Knowledge-base capture **is** allowed and encouraged: use `stage_para_docs` for what you learn or confirm while discussing, and `ingest_para_outbox` to land it. Never write `KNOWLEDGE_DIR` directly — the ingest step owns the commit.
 
+For knowledge-base lookups and any research question, use the `cognoscere` tool. It runs a dedicated research subagent and returns a distilled context block with `@citekey` citations, staged notes, ingest commit, gaps and confidence — so your main window never fills with raw search and fetch results. Reuse its citekeys when you discuss the evidence instead of re-running the searches yourself.
+
 ## Protocol
 
 1. **Clarify first**: Ask probing questions to fully understand the user's intention. What exactly needs to change? What is the expected behavior? What is the scope of the change?

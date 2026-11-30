@@ -242,6 +242,27 @@ describe("phase prompts declare tool availability (T4)", () => {
     assert.match(content, /delete|skip|weaken/i, "solo guard names the tamper moves");
   });
 
+  it("phase-discussing.md names cognoscere as the KB research path (T9)", async () => {
+    const content = await loadContent("phase-discussing.md");
+    assert.match(content, /cognoscere/, "must name the cognoscere research tool");
+    assert.match(content, /knowledge[- ]base/i, "must state cognoscere is the knowledge-base path");
+    assert.match(content, /research/i, "must state cognoscere handles research");
+    assert.match(content, /distilled context/i, "must explain the distilled context return value");
+    assert.match(content, /@?citekey/i, "must explain citekey reuse");
+    assert.match(content, /KNOWLEDGE_DIR/, "must keep the no-direct-write rule");
+    assert.match(content, /never write `KNOWLEDGE_DIR` directly/i);
+  });
+
+  it("phase-finalizing.md names cognoscere as the research path for contract questions (T9)", async () => {
+    const content = await loadContent("phase-finalizing.md");
+    assert.match(content, /cognoscere/, "must name the cognoscere research tool");
+    assert.match(content, /contract questions/i, "must scope cognoscere to contract questions");
+    assert.match(content, /distilled context/i, "must explain the distilled context return value");
+    assert.match(content, /@?citekey/i, "must explain citekey reuse");
+    assert.match(content, /KNOWLEDGE_DIR/, "must keep the no-direct-write rule");
+    assert.match(content, /never write `KNOWLEDGE_DIR` directly/i);
+  });
+
   it("tdd-prompt.md has no back_to_finalize references and directs report-and-wait (T8)", async () => {
     const content = await loadContent("tdd-prompt.md");
     assert.doesNotMatch(content, /back_to_finalize/);
