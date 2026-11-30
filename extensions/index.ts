@@ -20,6 +20,7 @@ import { registerPrecommitCheckTool } from "./precommit-check.ts";
 import { registerCommitTool } from "./commit-tool.ts";
 import { registerCommitCommand, guardBashGitCommit } from "./commit-command.ts";
 import { registerExploreCommand, registerExploreTool } from "./explore.ts";
+import { cognoscereGateReason, registerCognoscereTool } from "./cognoscere-tool.ts";
 import { registerWorkflowConfigTool } from "./workflow-config-tool.ts";
 import { getSkillsDir } from "./utils.ts";
 import { setupAutocomplete } from "./autocomplete.ts";
@@ -72,6 +73,7 @@ export default function (pi: ExtensionAPI): void {
 
   registerExploreCommand(pi);
   registerExploreTool(pi);
+  registerCognoscereTool(pi);
 
   registerSaveTaskTool(pi);
   registerMarkTaskDoneTool(pi);
@@ -99,6 +101,12 @@ export default function (pi: ExtensionAPI): void {
     const currentState = loadState(ctx);
     if (!currentState) return;
     const phase = currentState.phase;
+
+    if (event.toolName === "cognoscere") {
+      const gateReason = cognoscereGateReason(phase);
+      if (gateReason) return { block: true, reason: gateReason };
+      return;
+    }
 
     if (phase === "discussing" || phase === "finalizing") {
       const isProjectWrite =

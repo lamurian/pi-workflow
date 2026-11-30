@@ -64,6 +64,29 @@ describe("index.ts workflow wiring", () => {
     assert.ok(!tools.includes("back_to_finalize"), "back_to_finalize must not be registered");
   });
 
+  it("registers the cognoscere research tool (T8)", async () => {
+    const pi = mockPi();
+    const factory = (await import("../extensions/index.ts")).default;
+    factory(pi);
+
+    const tools = (pi.calls["registerTool"] ?? []).map(([d]: [{ name: string }]) => d.name);
+    assert.ok(tools.includes("cognoscere"), "tool cognoscere should be registered");
+  });
+
+  it("gates cognoscere to discussing and finalizing (T8)", async () => {
+    const pi = mockPi();
+    const toolCall = await getToolCallHandler(pi);
+    const event = { toolName: "cognoscere", input: { question: "q" } };
+
+    const blocked = await toolCall(event, ctxFor("implementing"));
+    assert.equal(blocked?.block, true, "cognoscere must be blocked in implementing");
+    assert.match(blocked!.reason!, /only available during \/discuss and \/finalize/);
+    assert.match(blocked!.reason!, /implementing/);
+
+    assert.equal(await toolCall(event, ctxFor("discussing")), undefined, "cognoscere allowed in discussing");
+    assert.equal(await toolCall(event, ctxFor("finalizing")), undefined, "cognoscere allowed in finalizing");
+  });
+
   it("command descriptions accept an optional note (T5)", async () => {
     const pi = mockPi();
     const factory = (await import("../extensions/index.ts")).default;
