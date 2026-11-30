@@ -27,6 +27,7 @@ Two deterministic gates protect the atomic green-commit invariant: a **test scan
 | `complete_implementation` | Ends the `implementing` phase and returns the workflow to idle. Refuses while any task is active, then runs the FULL GATE — every detected suite unfiltered, orchestrator-run — and blocks completion on red, naming the failing suite and its output tail. The orchestrator completes on its own and does not call this tool. |
 | `commit_changes` | The workflow's own commit tool (registered by this extension — no external commit extension required). With `taskId`: stage only that contract task's owned changed paths (never `git add --all`) and commit with the task's contract `commit` message, path-limited via `--only -- <paths>`. Without `taskId`: stage everything and commit the given `message`. Either way the commit goes through the shared commit core: always `--signoff`, never `--no-verify`. Returns the landed short sha and subject; a hook rejection comes back as an error with the hook output tail. Reports `nothing to commit` when the staged set is empty. |
 | `stage_para_docs` / `ingest_para_outbox` | Knowledge-base capture, supplied by the separate paradocs extension (not by this one). Allowed in `discussing` and `finalizing`; blocked in `implementing`, where KB writes belong to planning and `/para-ingest` is the manual run after the contract is done. See [Knowledge-base capture](#knowledge-base-capture). |
+| `cognoscere` | Knowledge-base research through a dedicated subagent, allowed only in the `discussing` and `finalizing` phases. The child owns KB search, web fallback, citation resolution, PARA staging and the single end-of-run ingest inside its own subprocess; the main session receives only a distilled, capped context block. See [Cognoscere research tool](#cognoscere-research-tool). |
 
 There is no `run_tests` tool. Test-suite detection is deterministic and runs at `/finalize`: manifests are scanned and `.pi/extensions/test.ts` is generated for the detected suites, orchestrator-owned and never declared in the contract's path lists; orchestrator subagents load it as their `test` tool, defaulting to their task's derived scope. Authoritative verification belongs to the project's commit hooks plus the orchestrator's scope and full gates (orchestrator), or to the `test` tool and the agent's own sandboxed commands (solo).
 
@@ -42,6 +43,30 @@ The phase gate splits by target, not by tool "writability" (`extensions/tools.ts
 So knowledge learned or confirmed during discussion and contract drafting lands in the KB: the agent stages with `stage_para_docs` (which writes only `<cwd>/.pi/paradocs/outbox/`) and lands it with `ingest_para_outbox` (which writes `KNOWLEDGE_DIR`, `notes.db`, `ref.bib` and one KB commit). The KB lives in its own repository (`KNOWLEDGE_DIR`, default `~/data/personal/Documents/Cognoscere`), so a KB commit never touches the project tree or the commit gates. Never write `KNOWLEDGE_DIR` directly.
 
 While `implementing` the whole `KB_WRITE_TOOLS` group is blocked — the contract is frozen and KB writes belong to planning. The block message names `/discuss` (where KB writes belong) and `/para-ingest`, the manual run that lands any staged capture once the contract is done. Read-side KB tools (`search_para_docs`, `gather_evidence`, `get_evidence`, `verify_quote`, `verify_source`, `resolve_citation`, `list_para_tags`) stay allowed in every phase. Orchestrated units spawn with `--no-extensions -e extensions/contract-guard/index.ts`, so paradocs is not loaded there at all.
+
+### Cognoscere research tool
+
+`cognoscere` spawns a dedicated KB research subagent so research happens **inside a child process**: the child searches the knowledge base first through the paradocs tools, falls back to web evidence when the KB has nothing relevant, verifies and resolves citations, stages PARA notes, and ingests them once at the end so the KB is updated by a single KB commit in the separate knowledge-base repository. The child never writes the project tree, and the main session receives only a distilled context block instead of the raw search and fetch results.
+
+**Phase gate** — the tool is usable only in the `discussing` and `finalizing` phases. In every other phase (`idle`, `implementing`) a call is refused with a reason pointing back to the allowed phases.
+
+**Depth and capture are independent inputs.** `depth` sets cost and thoroughness: `quick` is KB-only with no writes, `standard` adds web evidence and staging, `deep` adds verification plus ingest. `capture` is `none`, `stage` or `ingest` and defaults to `none`. Only `capture: none` children may run in parallel; anything that writes serialises to one child at a time.
+
+**Returned context** is capped at 120 lines and 6 KB, with citations, staged notes, the ingest commit hash, gaps and confidence in the footer. A child that never produces a parseable report is a failed job carrying the child's output tail, never a silent success; one retry runs with escalated thinking before the failure is reported. Progress is surfaced while the child runs: a live status line on its own `cognoscere` UI key plus milestone notifications for spawn, KB miss and web fallback, notes staged, ingest landed and completion.
+
+**Config.** The run shape lives under a `cognoscere` block in workflow.json; a missing block, or `enabled: false`, degrades to a clear refusal message rather than a failed spawn. When paradocs is not installed the tool degrades cleanly too: no spawn, and an explicit message naming the missing package.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `enabled` | `true` | Whether the tool may spawn a child at all. |
+| `defaultDepth` | `standard` | Depth used when the call names none (`quick`, `standard`, `deep`). |
+| `thinking` | `medium` | Thinking level handed to the research child; the single retry escalates it. |
+| `timeoutMs` | `180000` | Child budget in milliseconds, with a soft-deadline steer before the hard kill. |
+| `maxCallsPerPhase` | `5` | Per-phase spawn cap. |
+| `maxConcurrency` | `3` | Parallel read-only (`capture: none`) child cap, hard-capped at three. |
+| `allowIngest` | `true` | When `false`, the reachable capture clamps to `stage`, so an `ingest` request degrades instead of writing to the KB. |
+
+**Read-only env strip (hardcoded).** Read-only detection is a correctness invariant, not a preference: the child environment has `PARADOCS_READONLY`, `PI_UNIT_FILE` and `PI_CONTRACT_GUARD_FILE` removed and `PI_COGNOSCERE_JOB` set, otherwise paradocs silently refuses to ingest. This strip stays hardcoded in `extensions/cognoscere-args.ts` and is not configurable.
 
 ## Committing: workflow-owned commits
 
@@ -276,6 +301,10 @@ pi-workflow/
 │   ├── unit-progress.ts      # Partial-attempt continuations, early halt, alreadySatisfied (pure)
 │   ├── finalize.ts           # /finalize command + save_task tool + contract scan wiring
 │   ├── task-contract.ts      # Pure contract logic (validation, rendering, done-preservation, completion gate)
+│   ├── cognoscere-tool.ts    # cognoscere tool: config, phase gate, call bookkeeping
+│   ├── cognoscere-args.ts    # cognoscere child argv, stripped env, depth/capture
+│   ├── cognoscere-runner.ts  # Research child spawn, milestones, retry with thinking escalation
+│   ├── cognoscere-report.ts  # Report parsing, capped context, footer rendering
 │   ├── explore.ts            # /explore command + explore tool
 │   ├── explore-core.ts       # Parallel exploration engine
 │   ├── subagent-runner.ts    # Scout + implementer subprocess spawning, timeouts, argv builders
@@ -289,6 +318,7 @@ pi-workflow/
 │   ├── finalize-prompt.md    # Task-contract drafting prompt
 │   ├── tdd-prompt.md         # Solo TDD enforcement prompt
 │   ├── unit-prompt.md        # Orchestrator subagent (per-behavior unit) prompt
+│   ├── cognoscere-prompt.md  # KB research child prompt
 │   ├── report-template.md    # End-of-implementation report
 │   ├── explore-decompose.md  # Exploration decomposition prompt
 │   ├── explore-synthesis.md  # Exploration synthesis prompt
