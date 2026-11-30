@@ -20,6 +20,9 @@ export const DEFAULT_COGNOSCERE_TIMEOUT_MS = 300_000;
 /** A failed job is retried once (two spawns total); a third spawn never happens. */
 export const COGNOSCERE_MAX_ATTEMPTS = 2;
 
+/** Characters of the child's last assistant text kept for diagnosis. */
+export const MAX_FINAL_TEXT_CHARS = 2_000;
+
 /** Truthy progression used by the retry; escalation never passes max. */
 const LADDER = ["minimal", "low", "medium", "high", "max"] as const;
 
@@ -56,10 +59,10 @@ export interface CognoscereJobOptions {
 export interface CognoscereJobResult {
   ok: boolean; context?: string; report?: CognoscereReport; error?: string;
   attempts: number; thinking: string; depth: CognoscereDepth; capture: CognoscereCapture;
-  timedOut?: boolean; missingReport?: boolean;
+  timedOut?: boolean; missingReport?: boolean; finalText?: string;
 }
 /** Outcome of a single spawned attempt. */
-interface AttemptResult { report?: CognoscereReport; error: string; timedOut: boolean }
+interface AttemptResult { report?: CognoscereReport; error: string; timedOut: boolean; finalText: string }
 
 /**
  * Resolve the research child timeout budget: PI_COGNOSCERE_TIMEOUT_MS, then
@@ -231,10 +234,11 @@ async function runCognoscereAttempt(
   const finalText = lastAssistantText(stdout);
   const report = parseCognoscereReport(finalText);
   await client.shutdown(2_000);
-  if (report) return { report, error: "", timedOut };
+  const keptText = finalText.slice(0, MAX_FINAL_TEXT_CHARS);
+  if (report) return { report, error: "", timedOut, finalText: keptText };
   return {
     error: failureText(finalText, stdout, client.stderrText(), timedOut, timeoutMs),
-    timedOut,
+    timedOut, finalText: keptText,
   };
 }
 
@@ -272,7 +276,7 @@ export async function runCognoscereJob(options: CognoscereJobOptions): Promise<C
   }
 
   const spawnChild = options.spawn ?? spawnCognoscereClient;
-  let lastError = "", lastTimedOut = false;
+  let lastError = "", lastTimedOut = false, lastFinalText = "";
   for (let attempt = 1; attempt <= COGNOSCERE_MAX_ATTEMPTS; attempt += 1) {
     emit("spawn", attempt, `cognoscere spawned (${depth}, capture ${capture}, thinking ${thinking})`);
     const result = await runCognoscereAttempt(spawnChild, {
@@ -288,7 +292,7 @@ export async function runCognoscereJob(options: CognoscereJobOptions): Promise<C
         ...(result.timedOut ? { timedOut: true } : {}),
       };
     }
-    lastError = result.error; lastTimedOut = result.timedOut;
+    lastError = result.error; lastTimedOut = result.timedOut; lastFinalText = result.finalText;
     if (attempt < COGNOSCERE_MAX_ATTEMPTS) {
       thinking = escalateThinking(thinking);
       emit("retry", attempt, `cognoscere retry after a report-less child (thinking ${thinking})`);
@@ -298,7 +302,7 @@ export async function runCognoscereJob(options: CognoscereJobOptions): Promise<C
   emit("failed", COGNOSCERE_MAX_ATTEMPTS, "cognoscere failed twice; no further spawn");
   return {
     ok: false, error: lastError, attempts: COGNOSCERE_MAX_ATTEMPTS, thinking, depth, capture,
-    missingReport: true, ...(lastTimedOut ? { timedOut: true } : {}),
+    missingReport: true, finalText: lastFinalText, ...(lastTimedOut ? { timedOut: true } : {}),
   };
 }
 

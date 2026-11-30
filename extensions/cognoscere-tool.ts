@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { effectiveCapture, resolveParadocsRoot, type CognoscereCapture, type CognoscereDepth } from "./cognoscere-args.ts";
-import { runCognoscereJob, type CognoscereMilestone } from "./cognoscere-runner.ts";
+import { runCognoscereJob, type CognoscereJobResult, type CognoscereMilestone } from "./cognoscere-runner.ts";
 import { COGNOSCERE_DEPTHS, COGNOSCERE_THINKING_LEVELS } from "./workflow-config-schema.ts";
 import { loadWorkflowConfig } from "./paths.ts";
 import { loadState, type WorkflowPhase } from "./state.ts";
@@ -302,6 +302,39 @@ function textResult(text: string, isError = false): {
   };
 }
 
+/** Tool result shape returned when a research job produced no usable context. */
+export interface CognoscereFailureToolResult {
+  content: { type: "text"; text: string }[];
+  details: Record<string, unknown>;
+  isError: true;
+}
+
+/**
+ * Build the failure tool result for a research job that produced no context.
+ *
+ * Puts the job facts and the child's own last message into `details`, so a
+ * log line shows what the child said instead of an empty `{}`.
+ *
+ * @param result - The failed (or context-less) research job result.
+ * @returns An error tool result carrying the diagnostic details.
+ */
+export function cognoscereFailureResult(result: CognoscereJobResult): CognoscereFailureToolResult {
+  const details: Record<string, unknown> = {
+    attempts: result.attempts,
+    thinking: result.thinking,
+    depth: result.depth,
+    capture: result.capture,
+    timedOut: result.timedOut ?? false,
+    missingReport: result.missingReport ?? false,
+  };
+  if (result.finalText !== undefined) details.finalText = result.finalText;
+  return {
+    content: [{ type: "text", text: result.error ?? "cognoscere produced no context" }],
+    details,
+    isError: true,
+  };
+}
+
 /**
  * Register the `cognoscere` tool.
  *
@@ -406,7 +439,7 @@ export function registerCognoscereTool(pi: ExtensionAPI): void {
         });
 
         if (!result.ok || !result.context) {
-          return textResult(result.error ?? "cognoscere produced no context", true);
+          return cognoscereFailureResult(result);
         }
         return textResult(result.context);
       } finally {

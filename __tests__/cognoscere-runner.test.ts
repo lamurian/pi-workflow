@@ -2,6 +2,7 @@ import { describe, it } from "vitest";
 import assert from "node:assert/strict";
 import {
   DEFAULT_COGNOSCERE_TIMEOUT_MS,
+  MAX_FINAL_TEXT_CHARS,
   escalateThinking,
   getCognoscereTimeoutMs,
   runCognoscereJob,
@@ -171,6 +172,20 @@ describe("runCognoscereJob report-or-fail", () => {
     assert.equal(result.missingReport, true);
     assert.equal(result.context, undefined);
     assert.equal(calls.length, 2, "the report-less child is retried once");
+  });
+
+  it("carries the last child text for a report-less job", async () => {
+    const longText = "x".repeat(MAX_FINAL_TEXT_CHARS + 1_000);
+    const { spawn } = fakeSpawn([
+      { text: "first attempt marker", code: 1 },
+      { text: longText, code: 1 },
+    ]);
+
+    const result = await runCognoscereJob({ ...BASE_OPTIONS, spawn });
+
+    assert.equal(result.ok, false);
+    assert.equal(result.finalText?.length, MAX_FINAL_TEXT_CHARS, "the last child text is capped");
+    assert.match(result.finalText ?? "", /^x+$/, "the final text is the last attempt's message");
   });
 
   it("retries a failed attempt once with the thinking level escalated one step", async () => {

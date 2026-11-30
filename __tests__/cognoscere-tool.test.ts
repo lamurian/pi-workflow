@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   COGNOSCERE_DEFAULTS,
   clampCognoscereCapture,
+  cognoscereFailureResult,
   cognoscereGateReason,
   decideCognoscereCall,
   resolveCognoscereConfig,
@@ -80,6 +81,30 @@ describe("decideCognoscereCall", () => {
       children: [{ id: "child-1", phase: "discussing", question: "other", capture: "none" }],
     });
     assert.equal(decideCognoscereCall(saturated, "new question").action, "capped");
+  });
+});
+
+describe("cognoscereFailureResult", () => {
+  it("returns an error result carrying the job facts and the child text", () => {
+    const result = cognoscereFailureResult({
+      ok: false,
+      error: "cognoscere child ended without a parseable JSON report block.",
+      attempts: 2,
+      thinking: "high",
+      depth: "standard",
+      capture: "stage",
+      missingReport: true,
+      finalText: "the child said this instead",
+    });
+
+    assert.equal(result.isError, true);
+    assert.equal(result.content[0].text, "cognoscere child ended without a parseable JSON report block.");
+    assert.equal(result.details.attempts, 2);
+    assert.equal(result.details.thinking, "high");
+    assert.equal(result.details.depth, "standard");
+    assert.equal(result.details.capture, "stage");
+    assert.equal(result.details.missingReport, true);
+    assert.equal(result.details.finalText, "the child said this instead");
   });
 });
 
