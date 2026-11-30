@@ -123,33 +123,46 @@ export function getImplementerTimeoutMs(
 }
 
 /** Ordered thinking levels; escalation floors only ever move up this ladder. */
-const THINKING_LEVELS = ["minimal", "low", "medium", "high", "xhigh"];
+const THINKING_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"];
 
 /** Default thinking level for spawned children (supersedes the old `minimal` pins). */
 const DEFAULT_THINKING = "low";
 
+/** Per-kind env key and default thinking level for spawned children. */
+const THINKING_KIND_CONFIG: Record<
+  "implementer" | "scout" | "researcher",
+  { envKey: string; defaultLevel: string }
+> = {
+  implementer: { envKey: "PI_IMPLEMENTER_THINKING", defaultLevel: DEFAULT_THINKING },
+  scout: { envKey: "PI_SCOUT_THINKING", defaultLevel: DEFAULT_THINKING },
+  researcher: { envKey: "PI_COGNOSCERE_THINKING", defaultLevel: "medium" },
+};
+
 /**
- * Resolve the thinking level for a spawned child (implementer or scout).
+ * Resolve the thinking level for a spawned child (implementer, scout or
+ * researcher).
  *
- * Reads `PI_IMPLEMENTER_THINKING` / `PI_SCOUT_THINKING` as the env base;
- * missing or invalid values fall back to `low`. When an escalation floor
- * is given (retry ladder), the result is the HIGHER of base and floor over
- * minimal &lt; low &lt; medium &lt; high &lt; xhigh — an escalation never
- * downgrades an explicitly pinned higher base.
+ * Reads `PI_IMPLEMENTER_THINKING` / `PI_SCOUT_THINKING` /
+ * `PI_COGNOSCERE_THINKING` as the env base. Implementers and scouts default
+ * to `low`; researchers default to `medium`. Missing or invalid values fall
+ * back to the kind's default. When an escalation floor is given (retry
+ * ladder), the result is the HIGHER of base and floor over
+ * minimal &lt; low &lt; medium &lt; high &lt; xhigh &lt; max — an escalation
+ * never downgrades an explicitly pinned higher base.
  *
- * @param kind  - Which child: "implementer" or "scout".
+ * @param kind  - Which child: "implementer", "scout" or "researcher".
  * @param floor - Optional escalation floor (e.g. "medium" on a retry spawn).
  * @param env   - Environment map (defaults to `process.env`); injectable for tests.
- * @returns One of minimal|low|medium|high|xhigh.
+ * @returns One of minimal|low|medium|high|xhigh|max.
  */
 export function resolveChildThinking(
-  kind: "implementer" | "scout",
+  kind: "implementer" | "scout" | "researcher",
   floor?: string,
   env: Record<string, string | undefined> = process.env,
 ): string {
-  const key = kind === "implementer" ? "PI_IMPLEMENTER_THINKING" : "PI_SCOUT_THINKING";
-  const raw = env[key]?.trim();
-  const base = raw && THINKING_LEVELS.includes(raw) ? raw : DEFAULT_THINKING;
+  const config = THINKING_KIND_CONFIG[kind];
+  const raw = env[config.envKey]?.trim();
+  const base = raw && THINKING_LEVELS.includes(raw) ? raw : config.defaultLevel;
   if (!floor) return base;
   const floorIdx = THINKING_LEVELS.indexOf(floor);
   if (floorIdx === -1) return base;

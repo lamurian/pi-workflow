@@ -452,6 +452,32 @@ describe("resolveChildThinking", () => {
     );
     assert.equal(resolveChildThinking("implementer", undefined, {}), "low");
   });
+
+  it("defaults researcher to medium and honours PI_COGNOSCERE_THINKING (T2)", async () => {
+    const { resolveChildThinking } = await import("../extensions/process-utils.ts");
+    assert.equal(resolveChildThinking("researcher", undefined, {}), "medium");
+    assert.equal(
+      resolveChildThinking("researcher", undefined, { PI_COGNOSCERE_THINKING: "high" }),
+      "high",
+      "PI_COGNOSCERE_THINKING overrides the researcher base",
+    );
+  });
+
+  it("accepts max as a floor and returns max when the base is lower (T2)", async () => {
+    const { resolveChildThinking } = await import("../extensions/process-utils.ts");
+    assert.equal(resolveChildThinking("implementer", "max", {}), "max");
+    assert.equal(resolveChildThinking("researcher", "max", {}), "max");
+  });
+
+  it("implementer honours a max floor without changing its base (T2)", async () => {
+    const { resolveChildThinking } = await import("../extensions/process-utils.ts");
+    assert.equal(resolveChildThinking("implementer", "max", {}), "max");
+    assert.equal(
+      resolveChildThinking("implementer", undefined, {}),
+      "low",
+      "the implementer base stays low when no floor is given",
+    );
+  });
 });
 
 describe("buildImplementerArgs model threading (T1)", () => {
