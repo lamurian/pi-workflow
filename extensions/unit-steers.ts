@@ -38,6 +38,18 @@ export const WRAP_UP_STEER_MESSAGE =
   "time budget nearly exhausted: stop exploring, write what you have to disk, " +
   "emit the JSON report with status partial, findings, nextSteps";
 
+/**
+ * Wrap-up steer delivered once when a research child nears its deadline.
+ *
+ * Names the cognoscere report fields, so the child emits the research
+ * report block instead of the implementer report (status, findings,
+ * nextSteps), which the report parser cannot read.
+ */
+export const COGNOSCERE_WRAP_UP_STEER_MESSAGE =
+  "time budget nearly exhausted: stop researching and emit the JSON report now " +
+  "with context, citations, kbHits, webSources, notesStaged, ingested, gaps, " +
+  "confidence and capture";
+
 /** Tool names whose call means the unit is writing to disk. */
 const WRITE_TOOLS = new Set(["write", "edit", "delete_file"]);
 

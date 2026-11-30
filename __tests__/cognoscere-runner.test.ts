@@ -9,19 +9,29 @@ import {
   type CognoscereSpawnOptions,
 } from "../extensions/cognoscere-runner.ts";
 import type { RpcExitInfo, RpcResponse, RpcUnitClient } from "../extensions/rpc-unit-client.ts";
+import { COGNOSCERE_WRAP_UP_STEER_MESSAGE } from "../extensions/unit-steers.ts";
 
 interface ScriptStep {
   text?: string;
   stderr?: string;
   code?: number;
+  /** Stay alive this many ms after the initial prompt instead of exiting at once. */
+  holdMs?: number;
+}
+
+/** Steer prompts a fake client received, so a test can assert what the child was told. */
+interface RecordedClient {
+  client: RpcUnitClient;
+  steerPrompts: string[];
 }
 
 /** Minimal RPC client double whose prompt() replays one scripted final text. */
-function fakeClient(step: ScriptStep): RpcUnitClient {
+function fakeClient(step: ScriptStep): RecordedClient {
   let raw = "";
   let stderr = step.stderr ?? "";
   let exited = false;
   let exitCode = step.code ?? 0;
+  const steerPrompts: string[] = [];
   const eventListeners = new Set<(event: Record<string, unknown>) => void>();
   const exitListeners = new Set<(info: RpcExitInfo) => void>();
 
@@ -37,10 +47,14 @@ function fakeClient(step: ScriptStep): RpcUnitClient {
     exitListeners.clear();
   };
 
-  return {
+  const client: RpcUnitClient = {
     send: () => {},
     command: () => Promise.resolve({ type: "response", success: true } as RpcResponse),
-    prompt: () => {
+    prompt: (message, streamingBehavior) => {
+      if (streamingBehavior === "steer") {
+        steerPrompts.push(message);
+        return;
+      }
       setTimeout(() => {
         if (step.text !== undefined) {
           emit({
@@ -48,7 +62,7 @@ function fakeClient(step: ScriptStep): RpcUnitClient {
             message: { role: "assistant", content: [{ type: "text", text: step.text }] },
           });
         }
-        setTimeout(() => exit(exitCode), 0);
+        setTimeout(() => exit(exitCode), step.holdMs ?? 0);
       }, 0);
     },
     steer: () => {},
@@ -70,20 +84,26 @@ function fakeClient(step: ScriptStep): RpcUnitClient {
     stderrText: () => stderr,
     isAlive: () => !exited,
   };
+  return { client, steerPrompts };
 }
 
 /** Build a fake spawn that records each call and replays the scripted steps. */
 function fakeSpawn(script: ScriptStep[]): {
   spawn: (options: CognoscereSpawnOptions) => RpcUnitClient;
   calls: CognoscereSpawnOptions[];
+  steers: string[][];
 } {
   const calls: CognoscereSpawnOptions[] = [];
+  const steers: string[][] = [];
   return {
     calls,
+    steers,
     spawn: (options) => {
       const step = script[calls.length] ?? { text: "no scripted step", code: 1 };
       calls.push(options);
-      return fakeClient(step);
+      const { client, steerPrompts } = fakeClient(step);
+      steers.push(steerPrompts);
+      return client;
     },
   };
 }
@@ -175,6 +195,32 @@ describe("runCognoscereJob report-or-fail", () => {
     assert.equal(result.thinking, "high");
     assert.match(result.error ?? "", /second failure marker/, "the second failure text is returned");
     assert.doesNotMatch(result.error ?? "", /never reached/, "the third scripted step never runs");
+  });
+});
+
+describe("cognoscere soft deadline steer", () => {
+  it("names the research report fields instead of the implementer ones", () => {
+    for (const field of ["context", "citations", "gaps", "confidence"]) {
+      assert.match(COGNOSCERE_WRAP_UP_STEER_MESSAGE, new RegExp(field), `names ${field}`);
+    }
+    assert.doesNotMatch(COGNOSCERE_WRAP_UP_STEER_MESSAGE, /status|findings|nextSteps/i);
+  });
+
+  it("steers the research child at 70% of the budget with the cognoscere message", async () => {
+    const { spawn, calls, steers } = fakeSpawn([
+      { holdMs: 400, code: 1 },
+      { holdMs: 400, code: 1 },
+    ]);
+
+    const result = await runCognoscereJob({ ...BASE_OPTIONS, spawn, timeoutMs: 120 });
+
+    assert.equal(result.ok, false, "a child that never reports is a failure");
+    assert.equal(calls.length, 2, "the report-less child is retried once");
+    assert.deepEqual(
+      steers[0],
+      [COGNOSCERE_WRAP_UP_STEER_MESSAGE],
+      "the child receives the cognoscere wrap-up steer once, not the implementer one",
+    );
   });
 });
 

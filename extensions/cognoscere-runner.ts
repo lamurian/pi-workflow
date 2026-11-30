@@ -5,7 +5,7 @@
 import { spawn } from "node:child_process";
 import { getPiInvocation, resolveChildThinking } from "./process-utils.ts";
 import { lastAssistantText } from "./implementer-report.ts";
-import { WRAP_UP_STEER_MESSAGE, SOFT_DEADLINE_RATIO } from "./unit-steers.ts";
+import { COGNOSCERE_WRAP_UP_STEER_MESSAGE, SOFT_DEADLINE_RATIO } from "./unit-steers.ts";
 import {
   buildCognoscereArgs, buildCognoscereEnv, effectiveCapture, resolveParadocsRoot,
   type CognoscereCapture, type CognoscereDepth, type ReadSettings,
@@ -206,7 +206,10 @@ async function runCognoscereAttempt(
   });
   const unsubExit = client.onExit(() => settle());
   const wrapUp = timeoutMs > 0
-    ? setTimeout(() => client.prompt(WRAP_UP_STEER_MESSAGE, "steer"), Math.floor(timeoutMs * SOFT_DEADLINE_RATIO))
+    ? setTimeout(
+      () => client.prompt(COGNOSCERE_WRAP_UP_STEER_MESSAGE, "steer"),
+      Math.floor(timeoutMs * SOFT_DEADLINE_RATIO),
+    )
     : undefined;
   const hardKill = timeoutMs > 0
     ? setTimeout(() => { timedOut = true; client.kill(); }, timeoutMs)
