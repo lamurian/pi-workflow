@@ -152,6 +152,27 @@ describe("runCognoscereJob report-or-fail", () => {
     assert.match(result.error ?? "", /child output tail/);
   });
 
+  it("fails a child whose only block is implementer-shaped", async () => {
+    const implementerShaped = [
+      "Stopping at the deadline.",
+      "",
+      "```json",
+      JSON.stringify({ status: "partial", summary: "half done", findings: ["a"], nextSteps: "rest" }),
+      "```",
+    ].join("\n");
+    const { spawn, calls } = fakeSpawn([
+      { text: implementerShaped, code: 0 },
+      { text: implementerShaped, code: 0 },
+    ]);
+
+    const result = await runCognoscereJob({ ...BASE_OPTIONS, spawn });
+
+    assert.equal(result.ok, false, "an implementer-shaped block is never a research success");
+    assert.equal(result.missingReport, true);
+    assert.equal(result.context, undefined);
+    assert.equal(calls.length, 2, "the report-less child is retried once");
+  });
+
   it("retries a failed attempt once with the thinking level escalated one step", async () => {
     const { spawn, calls } = fakeSpawn([
       { text: "I could not reach a conclusion.", code: 0 },

@@ -105,6 +105,26 @@ describe("parseCognoscereReport", () => {
     assert.equal(parseCognoscereReport("```json\n[1, 2, 3]\n```"), undefined);
     assert.equal(parseCognoscereReport("```json\nnull\n```"), undefined);
   });
+
+  it("returns undefined for a block carrying only implementer fields", () => {
+    const implementer = reportBlock({
+      status: "partial",
+      summary: "stopped at the deadline",
+      findings: ["one"],
+      nextSteps: "finish later",
+    });
+    assert.equal(parseCognoscereReport(implementer), undefined);
+  });
+
+  it("skips a trailing block that carries no cognoscere report key", () => {
+    const text = [
+      reportBlock({ ...fullReport, context: "the real answer" }),
+      reportBlock({ status: "partial", findings: ["one"] }),
+    ].join("\n\n");
+    const report = parseCognoscereReport(text);
+    assert.ok(report, "the earlier report block still parses");
+    assert.equal(report.context, "the real answer");
+  });
 });
 
 describe("renderCognoscereContext", () => {

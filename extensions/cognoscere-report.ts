@@ -190,28 +190,54 @@ function parseCapture(raw: unknown): CognoscereCapture {
   return value === "stage" || value === "ingest" ? value : "none";
 }
 
+/** Keys that mark a fenced JSON object as a cognoscere report block. */
+const REPORT_KEYS: readonly string[] = [
+  "context", "citations", "kbHits", "webSources", "notesStaged",
+  "ingested", "gaps", "confidence", "capture",
+];
+
 /**
- * Parse the last fenced ```json block in the child's final text.
+ * Accept a parsed JSON value only when it carries a report key.
+ *
+ * A fenced block shaped like another report (the implementer's status,
+ * findings, nextSteps) carries none of these keys and is rejected, so it
+ * can never be read as an empty research report.
+ *
+ * @param value - The JSON.parse result of one fenced block.
+ * @returns The record when it names at least one report key, else undefined.
+ */
+function asReportCandidate(value: unknown): Record<string, unknown> | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const rec = value as Record<string, unknown>;
+  return REPORT_KEYS.some((key) => key in rec) ? rec : undefined;
+}
+
+/**
+ * Parse the last fenced ```json block that is a cognoscere report.
+ *
+ * Blocks that parse but carry no report key (for example an implementer
+ * report block) are skipped, so a trailing wrong-shaped block never wins
+ * over an earlier real report. Missing fields of a qualifying block still
+ * fall back to their defaults.
  *
  * @param text - The research child's final assistant message.
- * @returns The typed report, or undefined when the block is absent or malformed.
+ * @returns The typed report, or undefined when no qualifying block is present.
  */
 export function parseCognoscereReport(text: string): CognoscereReport | undefined {
   const re = /```json[ \t]*\r?\n([\s\S]*?)```/gi;
-  let body: string | undefined;
-  for (const match of text.matchAll(re)) body = match[1];
-  if (body === undefined) return undefined;
+  let rec: Record<string, unknown> | undefined;
+  for (const match of text.matchAll(re)) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(match[1]);
+    } catch {
+      continue;
+    }
+    const candidate = asReportCandidate(parsed);
+    if (candidate) rec = candidate;
+  }
+  if (rec === undefined) return undefined;
 
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(body);
-  } catch {
-    return undefined;
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return undefined;
-  }
-  const rec = parsed as Record<string, unknown>;
   return {
     context: typeof rec.context === "string" ? rec.context.trim() : "",
     citations: parseCitations(rec.citations),
