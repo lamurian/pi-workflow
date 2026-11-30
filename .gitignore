@@ -3,3 +3,6 @@ dist/
 .env
 log.jsonl
 /log.jsonl
+
+# cognoscere outbox batches, .ingested archive and .conflicts directory
+.pi/paradocs/
