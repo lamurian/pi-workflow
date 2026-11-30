@@ -1,0 +1,139 @@
+import { describe, it } from "vitest";
+import assert from "node:assert/strict";
+import {
+  COGNOSCERE_DEFAULTS,
+  clampCognoscereCapture,
+  cognoscereGateReason,
+  decideCognoscereCall,
+  resolveCognoscereConfig,
+  type CognoscereTracker,
+} from "../extensions/cognoscere-tool.ts";
+
+/** Build a tracker for one phase with no spawns and no live children. */
+function tracker(overrides: Partial<CognoscereTracker> = {}): CognoscereTracker {
+  return {
+    phase: "discussing",
+    config: { maxCallsPerPhase: 5, maxConcurrency: 3 },
+    calls: {},
+    children: [],
+    ...overrides,
+  };
+}
+
+describe("cognoscereGateReason", () => {
+  it("blocks idle and implementing with a reason naming /discuss", () => {
+    for (const phase of ["idle", "implementing"] as const) {
+      const reason = cognoscereGateReason(phase);
+      assert.equal(typeof reason, "string", `${phase} must be blocked`);
+      assert.match(reason ?? "", /\/discuss/);
+    }
+  });
+
+  it("allows discussing and finalizing", () => {
+    assert.equal(cognoscereGateReason("discussing"), undefined);
+    assert.equal(cognoscereGateReason("finalizing"), undefined);
+  });
+});
+
+describe("decideCognoscereCall", () => {
+  it("spawns for a new question", () => {
+    const decision = decideCognoscereCall(tracker(), "How do KV caches work?");
+    assert.equal(decision.action, "spawn");
+    assert.equal(decision.capture, "none", "capture defaults to read-only none");
+  });
+
+  it("steers a repeated question with a live child in the same phase", () => {
+    const decision = decideCognoscereCall(
+      tracker({
+        children: [
+          { id: "cognoscere-discussing-1", phase: "discussing", question: "How do KV caches work?", capture: "none" },
+        ],
+      }),
+      "  how do   KV caches work?  ",
+    );
+    assert.equal(decision.action, "steer");
+    assert.equal(decision.childId, "cognoscere-discussing-1");
+  });
+
+  it("caps at the per-phase call cap", () => {
+    const decision = decideCognoscereCall(
+      tracker({ calls: { discussing: 3 }, config: { maxCallsPerPhase: 3, maxConcurrency: 3 } }),
+      "fresh question",
+    );
+    assert.equal(decision.action, "capped");
+    assert.match(decision.reason, /cap/);
+  });
+
+  it("serialises writing children and only runs capture none children in parallel", () => {
+    const running = tracker({
+      children: [{ id: "child-1", phase: "discussing", question: "other", capture: "none" }],
+    });
+    assert.equal(decideCognoscereCall(running, "new question", { capture: "ingest" }).action, "capped");
+
+    const writing = tracker({
+      children: [{ id: "child-1", phase: "discussing", question: "other", capture: "ingest" }],
+    });
+    assert.equal(decideCognoscereCall(writing, "new question").action, "capped");
+
+    const saturated = tracker({
+      config: { maxCallsPerPhase: 5, maxConcurrency: 1 },
+      children: [{ id: "child-1", phase: "discussing", question: "other", capture: "none" }],
+    });
+    assert.equal(decideCognoscereCall(saturated, "new question").action, "capped");
+  });
+});
+
+describe("resolveCognoscereConfig", () => {
+  it("applies the documented defaults", () => {
+    const config = resolveCognoscereConfig();
+    assert.deepEqual(config, {
+      enabled: true,
+      defaultDepth: "standard",
+      thinking: "medium",
+      timeoutMs: 180_000,
+      maxCallsPerPhase: 5,
+      maxConcurrency: 3,
+      allowIngest: true,
+      maxCapture: "ingest",
+    });
+    assert.deepEqual(COGNOSCERE_DEFAULTS, {
+      enabled: true,
+      defaultDepth: "standard",
+      thinking: "medium",
+      timeoutMs: 180_000,
+      maxCallsPerPhase: 5,
+      maxConcurrency: 3,
+      allowIngest: true,
+    });
+  });
+
+  it("honours workflow.json overrides", () => {
+    const config = resolveCognoscereConfig({
+      cognoscere: {
+        enabled: false,
+        defaultDepth: "deep",
+        thinking: "high",
+        timeoutMs: 240_000,
+        maxCallsPerPhase: 2,
+        maxConcurrency: 1,
+      },
+    });
+    assert.equal(config.enabled, false);
+    assert.equal(config.defaultDepth, "deep");
+    assert.equal(config.thinking, "high");
+    assert.equal(config.timeoutMs, 240_000);
+    assert.equal(config.maxCallsPerPhase, 2);
+    assert.equal(config.maxConcurrency, 1);
+  });
+
+  it("clamps allowIngest false to capture stage", () => {
+    const config = resolveCognoscereConfig({ cognoscere: { allowIngest: false } });
+    assert.equal(config.allowIngest, false);
+    assert.equal(config.maxCapture, "stage");
+    assert.equal(
+      clampCognoscereCapture(config, "deep", "ingest"),
+      "stage",
+      "an ingest request degrades to stage",
+    );
+  });
+});
