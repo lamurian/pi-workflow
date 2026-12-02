@@ -90,19 +90,39 @@ describe("buildCognoscereArgs", () => {
 
   it("grants quick depth KB read tools only and stays offline", () => {
     const args = buildCognoscereArgs(root, "quick", "none", "prompt");
-    const tools = flags(args, "--tools")[0];
-    assert.match(tools, /search_para_docs/);
-    assert.match(tools, /gather_evidence/);
+    const tools = flags(args, "--tools")[0].split(",");
+    assert.ok(tools.includes("search_para_docs"));
+    assert.ok(tools.includes("gather_evidence"));
     assert.ok(!tools.includes("web_search"), "no web tools at quick depth");
     assert.ok(!tools.includes("stage_para_docs"), "no writes at quick depth");
+    assert.ok(!tools.includes("read"), "quick depth stays KB-search-only, no file reads");
     assert.ok(args.includes("--offline"), "quick is KB-only, so offline is passed");
+  });
+
+  it("grants the read tool at standard depth and at deep depth", () => {
+    for (const depth of ["standard", "deep"] as const) {
+      const tools = cognoscereTools(depth, "none").split(",");
+      assert.ok(tools.includes("read"), `read is granted at ${depth} depth`);
+    }
+  });
+
+  it("grants resolve_citation at standard depth while verification stays deep-only", () => {
+    const standard = cognoscereTools("standard", "stage").split(",");
+    const deep = cognoscereTools("deep", "ingest").split(",");
+    assert.ok(standard.includes("resolve_citation"), "standard depth resolves citations");
+    assert.ok(!standard.includes("verify_quote"), "quote verification stays deep-only");
+    assert.ok(!standard.includes("verify_source"), "source verification stays deep-only");
+    assert.ok(deep.includes("verify_quote"));
+    assert.ok(deep.includes("verify_source"));
   });
 
   it("grants standard depth web and staging tools without offline", () => {
     const args = buildCognoscereArgs(root, "standard", "stage", "prompt");
-    const tools = flags(args, "--tools")[0];
-    assert.match(tools, /web_search/);
-    assert.match(tools, /stage_para_docs/);
+    const tools = flags(args, "--tools")[0].split(",");
+    assert.ok(tools.includes("web_search"));
+    assert.ok(tools.includes("stage_para_docs"));
+    assert.ok(tools.includes("read"), "standard depth may open the notes it found");
+    assert.ok(tools.includes("resolve_citation"), "standard depth resolves its citekeys");
     assert.ok(!tools.includes("ingest_para_outbox"), "stage capture never ingests");
     assert.ok(!args.includes("--offline"), "never offline while web tools are granted");
   });

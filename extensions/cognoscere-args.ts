@@ -31,7 +31,7 @@ export const PARADOCS_DIR_ENV = "PI_PARADOCS_DIR";
 /** Subdirectory of a paradocs package that holds its extension dirs. */
 const PARADOCS_EXTENSIONS_SUBDIR = "extensions";
 
-/** KB search/read tools every depth may call. */
+/** KB search tools every depth may call, quick included. */
 export const KB_READ_TOOLS: readonly string[] = [
   "search_para_docs",
   "list_para_tags",
@@ -39,12 +39,14 @@ export const KB_READ_TOOLS: readonly string[] = [
   "get_evidence",
 ];
 
+/** Note-file reads granted at standard and deep depth, never at quick. */
+export const KB_FILE_TOOLS: readonly string[] = ["read"];
+
+/** Citation resolution granted at standard and deep depth, because staging needs it. */
+export const CITATION_TOOLS: readonly string[] = ["resolve_citation"];
+
 /** Citation verification tools granted only at deep depth. */
-export const KB_VERIFY_TOOLS: readonly string[] = [
-  "verify_quote",
-  "verify_source",
-  "resolve_citation",
-];
+export const KB_VERIFY_TOOLS: readonly string[] = ["verify_quote", "verify_source"];
 
 /** Web evidence tools granted at standard and deep depth. */
 export const WEB_TOOLS: readonly string[] = ["web_search", "summarize_link"];
@@ -261,13 +263,17 @@ export function cognoscereExtensionDirs(
 /**
  * The `--tools` grant for a depth/capture pair.
  *
+ * Quick is search-only: no note-file reads, no web, no writes. Standard adds
+ * note-file reads, citation resolution and web evidence, because it may stage
+ * notes and must resolve every citekey it reports. Deep adds verification.
+ *
  * @param depth   - Requested depth.
  * @param capture - Requested capture.
  * @returns Comma-separated tool names.
  */
 export function cognoscereTools(depth: CognoscereDepth, capture: CognoscereCapture): string {
   const tools: string[] = [...KB_READ_TOOLS];
-  if (depth !== "quick") tools.push(...WEB_TOOLS);
+  if (depth !== "quick") tools.push(...KB_FILE_TOOLS, ...CITATION_TOOLS, ...WEB_TOOLS);
   if (depth === "deep") tools.push(...KB_VERIFY_TOOLS);
   const effective = effectiveCapture(depth, capture);
   if (effective !== "none") tools.push(...STAGE_TOOLS);
