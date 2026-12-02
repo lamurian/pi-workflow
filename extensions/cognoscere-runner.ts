@@ -176,13 +176,14 @@ export function spawnCognoscereClient(options: CognoscereSpawnOptions): Cognosce
   };
 }
 
-/** Build the failure text for a report-less child (tail always included). */
+/** Build the failure text for a child that produced no usable report (tail always included). */
 function failureText(
   finalText: string, stdout: string, stderr: string, timedOut: boolean, timeoutMs: number,
+  headline = "cognoscere child ended without a parseable JSON report block.",
 ): string {
   const parts: string[] = [];
   if (timedOut) parts.push(`cognoscere child timed out after ${timeoutMs}ms`);
-  parts.push("cognoscere child ended without a parseable JSON report block.");
+  parts.push(headline);
   parts.push(finalText ? `--- final assistant text ---\n${finalText}` : "(no assistant output captured)");
   const tail = stdout.trim().slice(-2_000);
   if (tail) parts.push(`--- child output tail ---\n${tail}`);
@@ -190,11 +191,29 @@ function failureText(
   return parts.join("\n\n");
 }
 
+/** Headline for a report that parsed but carried no distilled context. */
+const EMPTY_CONTEXT_HEADLINE = "cognoscere child returned a report with an empty context.";
+
+/**
+ * Whether a parsed report carries a distilled context worth returning.
+ *
+ * A report whose `context` is blank has no answer in it: the caller would
+ * receive citations and gaps with nothing to cite, which is how invented
+ * facts with borrowed citekeys happened before this guard.
+ *
+ * @param report - Parsed report, when one was found.
+ * @returns True when the report has a non-empty context.
+ */
+function hasUsableContext(report: CognoscereReport | undefined): report is CognoscereReport {
+  return report !== undefined && report.context.trim().length > 0;
+}
+
 /**
  * Run one spawned attempt: soft wrap-up steer at 70%, hard kill at 100%.
  *
- * A parsed report wins even when it arrives after the wrap-up steer; a
- * report-less child returns the failure text carrying its output tail.
+ * A parsed report wins even when it arrives after the wrap-up steer, but it
+ * must carry a non-empty context: a context-less report is a failed attempt,
+ * so the retry and its escalated thinking still apply to it.
  */
 async function runCognoscereAttempt(
   spawnChild: CognoscereSpawn, options: CognoscereSpawnOptions,
@@ -205,7 +224,7 @@ async function runCognoscereAttempt(
   let settle: () => void = () => {};
   const done = new Promise<void>((resolve) => { settle = resolve; });
   const unsubEvents = client.onEvent(() => {
-    if (parseCognoscereReport(lastAssistantText(client.rawStdout()))) settle();
+    if (hasUsableContext(parseCognoscereReport(lastAssistantText(client.rawStdout())))) settle();
   });
   const unsubExit = client.onExit(() => settle());
   const wrapUp = timeoutMs > 0
@@ -235,9 +254,10 @@ async function runCognoscereAttempt(
   const report = parseCognoscereReport(finalText);
   await client.shutdown(2_000);
   const keptText = finalText.slice(0, MAX_FINAL_TEXT_CHARS);
-  if (report) return { report, error: "", timedOut, finalText: keptText };
+  if (hasUsableContext(report)) return { report, error: "", timedOut, finalText: keptText };
+  const headline = report === undefined ? undefined : EMPTY_CONTEXT_HEADLINE;
   return {
-    error: failureText(finalText, stdout, client.stderrText(), timedOut, timeoutMs),
+    error: failureText(finalText, stdout, client.stderrText(), timedOut, timeoutMs, headline),
     timedOut, finalText: keptText,
   };
 }

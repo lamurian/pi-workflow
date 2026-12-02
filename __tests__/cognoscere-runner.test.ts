@@ -136,6 +136,28 @@ const BASE_OPTIONS = {
   timeoutMs: 5_000,
 };
 
+/**
+ * A report block whose `context` is empty, with no prose before it.
+ *
+ * Nothing precedes the fence, so prose recovery has nothing to fall back on
+ * and the attempt really is context-less.
+ */
+function emptyContextText(): string {
+  return [
+    "```json",
+    JSON.stringify({
+      context: "   ",
+      citations: [{ citekey: "kroenke2003phq2", title: "PHQ-2", source: "web" }],
+      notesStaged: [],
+      ingested: {},
+      gaps: ["WHO-5 thresholds unverified"],
+      confidence: "medium",
+      capture: "none",
+    }),
+    "```",
+  ].join("\n");
+}
+
 describe("runCognoscereJob report-or-fail", () => {
   it("fails a report-less child with its output tail instead of a success", async () => {
     const { spawn, calls } = fakeSpawn([
@@ -216,8 +238,7 @@ describe("runCognoscereJob report-or-fail", () => {
     );
   });
 
-  it("returns the second failure text without spawning a third child", async () => {
-    const { spawn, calls } = fakeSpawn([
+  it("returns the second failure text without spawning a third child", async () => {    const { spawn, calls } = fakeSpawn([
       { text: "first failure marker", code: 1 },
       { text: "second failure marker", code: 1 },
       { text: reportText("never reached"), code: 0 },
@@ -231,6 +252,62 @@ describe("runCognoscereJob report-or-fail", () => {
     assert.equal(result.thinking, "high");
     assert.match(result.error ?? "", /second failure marker/, "the second failure text is returned");
     assert.doesNotMatch(result.error ?? "", /never reached/, "the third scripted step never runs");
+  });
+
+  it("treats a report whose context is empty as a failed attempt instead of a success", async () => {
+    const { spawn, calls } = fakeSpawn([
+      { text: emptyContextText(), code: 0 },
+      { text: reportText("KV caches reuse attention keys and values."), code: 0 },
+    ]);
+    const milestones: CognoscereMilestone[] = [];
+
+    const result = await runCognoscereJob({
+      ...BASE_OPTIONS,
+      spawn,
+      onMilestone: (milestone) => milestones.push(milestone),
+    });
+
+    assert.equal(calls.length, 2, "the context-less first attempt is retried, not accepted");
+    assert.deepEqual(
+      milestones.map((milestone) => milestone.kind),
+      ["spawn", "retry", "spawn", "complete"],
+      "the context-less attempt never completes the job",
+    );
+    assert.equal(result.ok, true, "the healthy second attempt still succeeds");
+    assert.match(result.context ?? "", /KV caches reuse attention keys/);
+  });
+
+  it("retries an empty-context attempt once with the thinking level escalated one step", async () => {
+    const { spawn, calls } = fakeSpawn([
+      { text: emptyContextText(), code: 0 },
+      { text: reportText("Second attempt answer."), code: 0 },
+    ]);
+
+    const result = await runCognoscereJob({ ...BASE_OPTIONS, spawn });
+
+    assert.deepEqual(
+      calls.map((call) => call.thinking),
+      ["medium", "high"],
+      "an empty-context attempt escalates thinking exactly one rung",
+    );
+    assert.equal(result.attempts, 2);
+    assert.equal(result.thinking, "high");
+  });
+
+  it("names the empty context in the second-attempt failure text", async () => {
+    const { spawn, calls } = fakeSpawn([
+      { text: emptyContextText(), code: 0 },
+      { text: emptyContextText(), code: 0 },
+      { text: reportText("never reached"), code: 0 },
+    ]);
+
+    const result = await runCognoscereJob({ ...BASE_OPTIONS, spawn });
+
+    assert.equal(result.ok, false, "two context-less attempts are never reported as a success");
+    assert.equal(result.context, undefined);
+    assert.equal(calls.length, 2, "no third spawn after the second empty context");
+    assert.match(result.error ?? "", /empty context/i, "the failure names the empty context");
+    assert.match(result.error ?? "", /WHO-5 thresholds unverified/, "the child text is still carried");
   });
 });
 
