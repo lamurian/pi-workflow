@@ -116,6 +116,38 @@ describe("parseCognoscereReport", () => {
     assert.equal(parseCognoscereReport(implementer), undefined);
   });
 
+  it("recovers the prose before the block as the context when the field is empty", () => {
+    const prose = "Kroenke 2003 puts the PHQ-2 screening cut-off at 3 @kroenke2003phq2.";
+    const text = [prose, "", "```json", JSON.stringify({
+      context: "   ",
+      citations: [{ citekey: "kroenke2003phq2", title: "PHQ-2", source: "web" }],
+      gaps: ["WHO-5 thresholds unverified"],
+      confidence: "medium",
+      capture: "skipped",
+      reason: "nothing new to stage",
+    }), "```"].join("\n");
+    const report = parseCognoscereReport(text);
+    assert.ok(report, "report should parse");
+    assert.equal(report.context, prose);
+    assert.equal(report.recoveredFromProse, true);
+  });
+
+  it("keeps a non-empty context field and never flags a recovery", () => {
+    const report = parseCognoscereReport(reportBlock(fullReport));
+    assert.ok(report);
+    assert.match(report.context, /KV cache/);
+    assert.equal(report.recoveredFromProse, undefined);
+  });
+
+  it("parses capture skipped with its reason", () => {
+    const report = parseCognoscereReport(reportBlock({
+      ...fullReport, capture: "skipped", reason: "nothing new to stage",
+    }));
+    assert.ok(report);
+    assert.equal(report.capture, "skipped");
+    assert.equal(report.reason, "nothing new to stage");
+  });
+
   it("skips a trailing block that carries no cognoscere report key", () => {
     const text = [
       reportBlock({ ...fullReport, context: "the real answer" }),
@@ -151,6 +183,35 @@ describe("renderCognoscereContext", () => {
     assert.match(footer, /conflicts 0/);
     assert.match(footer, /Gaps:.*benchmark numbers missing/);
     assert.match(footer, /Confidence: high/);
+  });
+
+  it("renders a recovery note above the footer for a context recovered from prose", () => {
+    const report = parseCognoscereReport([
+      "The cut-off is 3 @kroenke2003phq2.",
+      "",
+      "```json",
+      JSON.stringify({ context: "", citations: [{ citekey: "kroenke2003phq2" }], gaps: [], confidence: "medium" }),
+      "```",
+    ].join("\n"));
+    assert.ok(report);
+    const rendered = renderCognoscereContext(report);
+    const noteAt = rendered.indexOf("context recovered from the child's prose");
+    const footerAt = rendered.indexOf("\n---\n");
+    assert.ok(noteAt > 0, rendered);
+    assert.ok(footerAt > noteAt, "the note sits above the footer");
+    assert.match(rendered, /Citations:.*kroenke2003phq2/);
+  });
+
+  it("renders a skipped capture and its reason in the footer", () => {
+    const report = parseCognoscereReport(reportBlock({
+      ...fullReport, capture: "skipped", reason: "nothing new to stage", notesStaged: [], ingested: {},
+    }));
+    assert.ok(report);
+    const rendered = renderCognoscereContext(report);
+    const footer = rendered.slice(rendered.lastIndexOf("\n---\n"));
+    assert.match(footer, /Capture: skipped/);
+    assert.match(footer, /nothing new to stage/);
+    assert.match(footer, /Notes staged: none/);
   });
 
   it("truncates context at 120 lines and flags it", () => {

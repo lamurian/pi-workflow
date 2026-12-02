@@ -39,8 +39,13 @@ export interface CognoscereIngest {
 /** Confidence in the distilled context. */
 export type CognoscereConfidence = "low" | "medium" | "high";
 
-/** How much the child was allowed to write to the KB. */
-export type CognoscereCapture = "none" | "stage" | "ingest";
+/**
+ * What the child reported doing to the KB.
+ *
+ * `skipped` is the child's own report value (nothing worth capturing); the
+ * request side never sends it, it only arrives in a report block.
+ */
+export type CognoscereCapture = "none" | "skipped" | "stage" | "ingest";
 
 /** Structured report extracted from the research child's final message. */
 export interface CognoscereReport {
@@ -53,6 +58,10 @@ export interface CognoscereReport {
   gaps: string[];
   confidence: CognoscereConfidence;
   capture: CognoscereCapture;
+  /** Why the child skipped or limited its capture; set with `capture: "skipped"`. */
+  reason?: string;
+  /** True when `context` was recovered from the prose before the report block. */
+  recoveredFromProse?: boolean;
 }
 
 /** Result of capping the context markdown. */
@@ -184,10 +193,10 @@ function parseConfidence(raw: unknown): CognoscereConfidence {
   return "medium";
 }
 
-/** Parse capture; anything but "stage"/"ingest" becomes "none". */
+/** Parse capture; anything but "skipped"/"stage"/"ingest" becomes "none". */
 function parseCapture(raw: unknown): CognoscereCapture {
   const value = asString(raw)?.toLowerCase();
-  return value === "stage" || value === "ingest" ? value : "none";
+  return value === "skipped" || value === "stage" || value === "ingest" ? value : "none";
 }
 
 /** Keys that mark a fenced JSON object as a cognoscere report block. */
@@ -220,12 +229,17 @@ function asReportCandidate(value: unknown): Record<string, unknown> | undefined 
  * over an earlier real report. Missing fields of a qualifying block still
  * fall back to their defaults.
  *
+ * A child that writes its findings as prose and leaves the `context` field
+ * empty loses them otherwise, so the prose before the qualifying block
+ * becomes the context and `recoveredFromProse` marks the recovery.
+ *
  * @param text - The research child's final assistant message.
  * @returns The typed report, or undefined when no qualifying block is present.
  */
 export function parseCognoscereReport(text: string): CognoscereReport | undefined {
   const re = /```json[ \t]*\r?\n([\s\S]*?)```/gi;
   let rec: Record<string, unknown> | undefined;
+  let prose = "";
   for (const match of text.matchAll(re)) {
     let parsed: unknown;
     try {
@@ -234,12 +248,16 @@ export function parseCognoscereReport(text: string): CognoscereReport | undefine
       continue;
     }
     const candidate = asReportCandidate(parsed);
-    if (candidate) rec = candidate;
+    if (candidate) {
+      rec = candidate;
+      prose = text.slice(0, match.index ?? 0).trim();
+    }
   }
   if (rec === undefined) return undefined;
 
-  return {
-    context: typeof rec.context === "string" ? rec.context.trim() : "",
+  const fieldContext = typeof rec.context === "string" ? rec.context.trim() : "";
+  const report: CognoscereReport = {
+    context: fieldContext || prose,
     citations: parseCitations(rec.citations),
     kbHits: parseKbHits(rec.kbHits),
     webSources: parseWebSources(rec.webSources),
@@ -249,6 +267,10 @@ export function parseCognoscereReport(text: string): CognoscereReport | undefine
     confidence: parseConfidence(rec.confidence),
     capture: parseCapture(rec.capture),
   };
+  const reason = asString(rec.reason);
+  if (reason) report.reason = reason;
+  if (!fieldContext && report.context) report.recoveredFromProse = true;
+  return report;
 }
 
 /** Cut text to at most `maxBytes` UTF-8 bytes on a character boundary. */
@@ -273,7 +295,7 @@ function capContext(context: string): CappedContext {
   return { text, truncated: lines.length > MAX_CONTEXT_LINES || totalBytes > MAX_CONTEXT_BYTES, totalLines: lines.length, totalBytes };
 }
 
-/** Render the evidence footer: citations, staged notes, ingest, gaps, confidence. */
+/** Render the evidence footer: citations, staged notes, skipped capture, ingest, gaps, confidence. */
 function renderFooter(report: CognoscereReport): string {
   const lines: string[] = ["---"];
   const citations = report.citations.map((c) =>
@@ -283,6 +305,9 @@ function renderFooter(report: CognoscereReport): string {
   lines.push(
     `Notes staged: ${report.notesStaged.length > 0 ? report.notesStaged.join(", ") : "none"}`,
   );
+  if (report.capture === "skipped") {
+    lines.push(`Capture: skipped${report.reason ? ` — ${report.reason}` : ""}`);
+  }
 
   const ingest = report.ingested;
   if (ingest.commit) {
@@ -302,7 +327,8 @@ function renderFooter(report: CognoscereReport): string {
 
 /**
  * Render the tool result the main session receives: the capped context
- * markdown (with an explicit truncation marker when cut) followed by the
+ * markdown (with an explicit truncation marker when cut, and a recovery
+ * note when the context came from the child's prose) followed by the
  * evidence footer.
  *
  * @param report - The parsed research report.
@@ -314,6 +340,11 @@ export function renderCognoscereContext(report: CognoscereReport): string {
   if (capped.truncated) {
     parts.push(
       `> [context truncated: kept ${Buffer.byteLength(capped.text, "utf8")} of ${capped.totalBytes} bytes and at most ${MAX_CONTEXT_LINES} of ${capped.totalLines} lines]`,
+    );
+  }
+  if (report.recoveredFromProse) {
+    parts.push(
+      "> [context recovered from the child's prose: the report block left `context` empty]",
     );
   }
   parts.push(renderFooter(report));
