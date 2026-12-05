@@ -53,6 +53,8 @@ export interface CognoscereRuntimeConfig {
   allowIngest: boolean;
   /** Highest capture the child may ever be granted. */
   maxCapture: CognoscereCapture;
+  /** Canonical `provider/id` model for the child; absent means the parent's model. */
+  model?: string;
 }
 
 /** One live research child tracked for the concurrency decision. */
@@ -144,6 +146,8 @@ export function resolveCognoscereConfig(raw?: unknown): CognoscereRuntimeConfig 
     COGNOSCERE_MAX_CONCURRENCY,
   );
 
+  const model = typeof block.model === "string" ? block.model.trim() : "";
+
   return {
     enabled,
     allowIngest,
@@ -153,6 +157,7 @@ export function resolveCognoscereConfig(raw?: unknown): CognoscereRuntimeConfig 
     maxCallsPerPhase: asPositiveInt(block.maxCallsPerPhase, COGNOSCERE_DEFAULTS.maxCallsPerPhase),
     maxConcurrency,
     maxCapture: allowIngest ? "ingest" : "stage",
+    ...(model !== "" ? { model } : {}),
   };
 }
 

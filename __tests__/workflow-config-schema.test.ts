@@ -86,6 +86,17 @@ describe("validateWorkflowConfig", () => {
     assert.ok(errs.some((e) => e.startsWith("cognoscere.maxConcurrency")), errs.join("; "));
   });
 
+  it("accepts cognoscere.model only as a non-empty string", () => {
+    assert.deepEqual(validateWorkflowConfig({ cognoscere: { model: "anthropic/claude-sonnet-4" } }), []);
+    for (const bad of [42, "", "   "]) {
+      const errs = validateWorkflowConfig({ cognoscere: { model: bad } });
+      assert.ok(
+        errs.some((e) => e.startsWith("cognoscere.model")),
+        `${JSON.stringify(bad)} must be rejected`,
+      );
+    }
+  });
+
   it("keeps paths.ts at or below 300 lines", () => {
     const src = fs.readFileSync(path.join(__dirname, "..", "extensions", "paths.ts"), "utf-8");
     assert.ok(src.split("\n").length <= 300);

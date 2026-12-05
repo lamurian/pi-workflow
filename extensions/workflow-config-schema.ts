@@ -88,6 +88,11 @@ export interface CognoscereConfig {
   maxConcurrency?: number;
   /** Allow the child to ingest staged notes into the KB. @default true */
   allowIngest?: boolean;
+  /**
+   * Canonical `provider/id` model for the research child; defaults to the
+   * parent session's model.
+   */
+  model?: string;
 }
 
 /** Top-level workflow configuration from workflow.json. */
@@ -214,6 +219,11 @@ export function validateWorkflowConfig(config: unknown): string[] {
         errors.push(
           `cognoscere.thinking: expected ${COGNOSCERE_THINKING_LEVELS.map((t) => `"${t}"`).join(", ")}`,
         );
+      }
+      if (cog.model !== undefined) {
+        if (typeof cog.model !== "string" || cog.model.trim() === "") {
+          errors.push("cognoscere.model: expected non-empty string");
+        }
       }
       for (const k of COGNOSCERE_POSITIVE_INT_KEYS) {
         const v = cog[k];

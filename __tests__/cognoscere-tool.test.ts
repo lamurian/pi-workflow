@@ -151,6 +151,12 @@ describe("resolveCognoscereConfig", () => {
     assert.equal(config.maxConcurrency, 1);
   });
 
+  it("reads and trims cognoscere.model, omitting it when unset", () => {
+    const config = resolveCognoscereConfig({ cognoscere: { model: " anthropic/claude-sonnet-4 " } });
+    assert.equal(config.model, "anthropic/claude-sonnet-4");
+    assert.equal("model" in resolveCognoscereConfig(), false, "no model key when unset");
+  });
+
   it("clamps allowIngest false to capture stage", () => {
     const config = resolveCognoscereConfig({ cognoscere: { allowIngest: false } });
     assert.equal(config.allowIngest, false);
