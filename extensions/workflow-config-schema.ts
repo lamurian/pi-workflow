@@ -80,9 +80,9 @@ export interface CognoscereConfig {
   defaultDepth?: (typeof COGNOSCERE_DEPTHS)[number];
   /** Thinking level for the research child. @default "medium" */
   thinking?: (typeof COGNOSCERE_THINKING_LEVELS)[number];
-  /** Child timeout budget in milliseconds. @default 300000 */
+  /** Child timeout budget in milliseconds. @default 180000 */
   timeoutMs?: number;
-  /** Per-phase spawn cap. @default 6 */
+  /** Per-phase spawn cap. @default 5 */
   maxCallsPerPhase?: number;
   /** Parallel read-only child cap, at most 3. @default 3 */
   maxConcurrency?: number;

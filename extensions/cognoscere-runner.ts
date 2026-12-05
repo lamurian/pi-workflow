@@ -15,7 +15,7 @@ import type { RpcExitInfo, RpcUnitClient } from "./rpc-unit-client.ts";
 import type { UnitSessionSpec } from "./unit-session.ts";
 
 /** Default research child wall clock, matching the documented config default. */
-export const DEFAULT_COGNOSCERE_TIMEOUT_MS = 300_000;
+export const DEFAULT_COGNOSCERE_TIMEOUT_MS = 180_000;
 
 /** A failed job is retried once (two spawns total); a third spawn never happens. */
 export const COGNOSCERE_MAX_ATTEMPTS = 2;
@@ -66,7 +66,7 @@ interface AttemptResult { report?: CognoscereReport; error: string; timedOut: bo
 
 /**
  * Resolve the research child timeout budget: PI_COGNOSCERE_TIMEOUT_MS, then
- * configured `cognoscere.timeoutMs`, then the 300 s default.
+ * configured `cognoscere.timeoutMs`, then the 180 s default.
  * @param env - Environment map (defaults to `process.env`).
  * @param configuredMs - Optional `cognoscere.timeoutMs` from workflow.json.
  * @returns Positive timeout in milliseconds.

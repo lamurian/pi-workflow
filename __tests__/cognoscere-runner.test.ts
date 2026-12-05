@@ -392,8 +392,9 @@ describe("cognoscere soft deadline steer", () => {
 });
 
 describe("cognoscere timeout and thinking resolution", () => {
-  it("defaults to 300000 ms and honours env then configured budgets", () => {
-    assert.equal(getCognoscereTimeoutMs({}), DEFAULT_COGNOSCERE_TIMEOUT_MS);
+  it("defaults to 180000 ms and honours env then configured budgets", () => {
+    assert.equal(DEFAULT_COGNOSCERE_TIMEOUT_MS, 180_000);
+    assert.equal(getCognoscereTimeoutMs({}), 180_000);
     assert.equal(getCognoscereTimeoutMs({ PI_COGNOSCERE_TIMEOUT_MS: "12000" }, 44_000), 12_000);
     assert.equal(getCognoscereTimeoutMs({}, 44_000), 44_000);
     assert.equal(getCognoscereTimeoutMs({ PI_COGNOSCERE_TIMEOUT_MS: "nope" }, 44_000), 44_000);

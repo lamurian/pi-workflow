@@ -10,7 +10,12 @@ import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent"
 import { Type } from "typebox";
 import { effectiveCapture, resolveParadocsRoot, type CognoscereCapture, type CognoscereDepth } from "./cognoscere-args.ts";
 import { loadCognoscerePrompt, quickDepthHint, resolveCognoscereModelRef } from "./cognoscere-call.ts";
-import { runCognoscereJob, type CognoscereJobResult, type CognoscereMilestone } from "./cognoscere-runner.ts";
+import {
+  DEFAULT_COGNOSCERE_TIMEOUT_MS,
+  runCognoscereJob,
+  type CognoscereJobResult,
+  type CognoscereMilestone,
+} from "./cognoscere-runner.ts";
 import { COGNOSCERE_DEPTHS, COGNOSCERE_THINKING_LEVELS } from "./workflow-config-schema.ts";
 import { loadWorkflowConfig } from "./paths.ts";
 import { loadState, type WorkflowPhase } from "./state.ts";
@@ -27,7 +32,7 @@ export const COGNOSCERE_DEFAULTS = {
   enabled: true,
   defaultDepth: "standard",
   thinking: "medium",
-  timeoutMs: 180_000,
+  timeoutMs: DEFAULT_COGNOSCERE_TIMEOUT_MS,
   maxCallsPerPhase: 5,
   maxConcurrency: 3,
   allowIngest: true,
