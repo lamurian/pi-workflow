@@ -223,7 +223,11 @@ async function runCognoscereAttempt(
   let timedOut = false;
   let settle: () => void = () => {};
   const done = new Promise<void>((resolve) => { settle = resolve; });
-  const unsubEvents = client.onEvent(() => {
+  const unsubEvents = client.onEvent((event) => {
+    // An rpc child stays alive after its run ends, so a settled agent_end is
+    // the end-of-run signal: settle even without a report. A retry-pending
+    // agent_end (willRetry: true) is ignored and the attempt keeps listening.
+    if (event.type === "agent_end" && event.willRetry === false) { settle(); return; }
     if (hasUsableContext(parseCognoscereReport(lastAssistantText(client.rawStdout())))) settle();
   });
   const unsubExit = client.onExit(() => settle());

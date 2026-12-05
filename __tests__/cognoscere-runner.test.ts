@@ -18,6 +18,12 @@ interface ScriptStep {
   code?: number;
   /** Stay alive this many ms after the initial prompt instead of exiting at once. */
   holdMs?: number;
+  /** `agent_end` events emitted after the message_end, before the child exits. */
+  agentEnd?: { willRetry: boolean }[];
+  /** A second assistant message emitted after the agent_end events. */
+  lateText?: string;
+  /** Delay before lateText, so a test can prove an earlier event did not settle the attempt. */
+  lateTextDelayMs?: number;
 }
 
 /** Steer prompts a fake client received, so a test can assert what the child was told. */
@@ -63,7 +69,18 @@ function fakeClient(step: ScriptStep): RecordedClient {
             message: { role: "assistant", content: [{ type: "text", text: step.text }] },
           });
         }
-        setTimeout(() => exit(exitCode), step.holdMs ?? 0);
+        for (const end of step.agentEnd ?? []) emit({ type: "agent_end", willRetry: end.willRetry });
+        if (step.lateText !== undefined) {
+          const late = setTimeout(() => {
+            emit({
+              type: "message_end",
+              message: { role: "assistant", content: [{ type: "text", text: step.lateText }] },
+            });
+          }, step.lateTextDelayMs ?? 0);
+          late.unref?.();
+        }
+        const alive = setTimeout(() => exit(exitCode), step.holdMs ?? 0);
+        alive.unref?.();
       }, 0);
     },
     steer: () => {},
@@ -308,6 +325,43 @@ describe("runCognoscereJob report-or-fail", () => {
     assert.equal(calls.length, 2, "no third spawn after the second empty context");
     assert.match(result.error ?? "", /empty context/i, "the failure names the empty context");
     assert.match(result.error ?? "", /WHO-5 thresholds unverified/, "the child text is still carried");
+  });
+});
+
+describe("cognoscere settled agent_end", () => {
+  it("ends a report-less attempt at agent_end(willRetry:false) instead of waiting for the timeout", async () => {
+    const { spawn, calls } = fakeSpawn([
+      { text: "no report from the first attempt", agentEnd: [{ willRetry: false }], holdMs: 5_000 },
+      { text: "no report from the second attempt", agentEnd: [{ willRetry: false }], holdMs: 5_000 },
+    ]);
+    const started = Date.now();
+
+    const result = await runCognoscereJob({ ...BASE_OPTIONS, spawn, timeoutMs: 10_000 });
+    const elapsed = Date.now() - started;
+
+    assert.equal(calls.length, 2, "the report-less end is retried exactly once");
+    assert.equal(result.ok, false);
+    assert.equal(result.missingReport, true);
+    assert.equal(result.timedOut, undefined, "a settled run is not a timeout");
+    assert.ok(elapsed < 2_000, `the attempt settled well before timeoutMs (took ${elapsed}ms)`);
+  });
+
+  it("ignores a retry-pending agent_end and accepts the usable report that follows", async () => {
+    const { spawn, calls } = fakeSpawn([
+      {
+        text: "still working",
+        agentEnd: [{ willRetry: true }],
+        lateText: reportText("KV caches reuse attention keys and values."),
+        lateTextDelayMs: 100,
+        holdMs: 5_000,
+      },
+    ]);
+
+    const result = await runCognoscereJob({ ...BASE_OPTIONS, spawn, timeoutMs: 10_000 });
+
+    assert.equal(calls.length, 1, "the retry-pending agent_end does not force a second spawn");
+    assert.equal(result.ok, true, "the report emitted after the retry-pending end still succeeds");
+    assert.match(result.context ?? "", /KV caches reuse attention keys/);
   });
 });
 
