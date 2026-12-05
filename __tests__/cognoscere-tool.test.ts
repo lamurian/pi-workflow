@@ -9,6 +9,7 @@ import {
   resolveCognoscereConfig,
   type CognoscereTracker,
 } from "../extensions/cognoscere-tool.ts";
+import { QUICK_DEPTH_HINT } from "../extensions/cognoscere-call.ts";
 
 /** Build a tracker for one phase with no spawns and no live children. */
 function tracker(overrides: Partial<CognoscereTracker> = {}): CognoscereTracker {
@@ -105,6 +106,36 @@ describe("cognoscereFailureResult", () => {
     assert.equal(result.details.capture, "stage");
     assert.equal(result.details.missingReport, true);
     assert.equal(result.details.finalText, "the child said this instead");
+  });
+});
+
+describe("cognoscereFailureResult quick-depth hint", () => {
+  it("appends the hint after the error text for a quick-depth failure", () => {
+    const result = cognoscereFailureResult({
+      ok: false,
+      error: "cognoscere child ended without a parseable JSON report block.",
+      attempts: 2,
+      thinking: "medium",
+      depth: "quick",
+      capture: "none",
+      missingReport: true,
+    });
+    assert.equal(
+      result.content[0].text,
+      "cognoscere child ended without a parseable JSON report block.\n\n" + QUICK_DEPTH_HINT,
+    );
+  });
+
+  it("leaves a standard-depth failure text unchanged", () => {
+    const result = cognoscereFailureResult({
+      ok: false,
+      error: "boom",
+      attempts: 2,
+      thinking: "medium",
+      depth: "standard",
+      capture: "none",
+    });
+    assert.equal(result.content[0].text, "boom");
   });
 });
 

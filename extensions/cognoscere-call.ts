@@ -3,9 +3,15 @@
 // research sequence and trailing report schema reach it every time.
 
 import { loadContent } from "./utils.ts";
+import type { CognoscereJobResult } from "./cognoscere-runner.ts";
 
 /** Content file holding the research sequence and report schema. */
 export const COGNOSCERE_PROMPT_FILE = "cognoscere-prompt.md";
+
+/** Hint appended when a `quick` (knowledge-base only) call came back weak. */
+export const QUICK_DEPTH_HINT =
+  'Hint: depth "quick" searches the knowledge base only (offline, no web fallback). ' +
+  'Re-run with depth: "standard" to allow web research and citations.';
 
 /**
  * Load the cognoscere child system prompt from content/.
@@ -14,6 +20,23 @@ export const COGNOSCERE_PROMPT_FILE = "cognoscere-prompt.md";
  */
 export async function loadCognoscerePrompt(): Promise<string> {
   return loadContent(COGNOSCERE_PROMPT_FILE);
+}
+
+/**
+ * Suggest a `standard` re-run after a weak `quick` call.
+ *
+ * `quick` depth is KB-only and offline, so a failure or a report without
+ * citations may just mean the knowledge base had nothing; `standard` adds web
+ * research and citations.
+ *
+ * @param result - The finished research job result.
+ * @returns The hint when the job was quick and weak, otherwise undefined.
+ */
+export function quickDepthHint(result: CognoscereJobResult): string | undefined {
+  if (result.depth !== "quick") return undefined;
+  const citations = result.report?.citations?.length ?? 0;
+  if (!result.ok || citations === 0) return QUICK_DEPTH_HINT;
+  return undefined;
 }
 
 /**
