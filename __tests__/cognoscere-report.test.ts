@@ -157,6 +157,47 @@ describe("parseCognoscereReport", () => {
     assert.ok(report, "the earlier report block still parses");
     assert.equal(report.context, "the real answer");
   });
+
+  it("recovers the context from capture.reusableSummary when context is an object", () => {
+    const text = [
+      "```json",
+      JSON.stringify({
+        context: { question: "how does the display work?", mode: "quick" },
+        confidence: { overall: 0.74 },
+        capture: { reusableSummary: "Suggestion display: marks not nodes." },
+      }),
+      "```",
+    ].join("\n");
+    const report = parseCognoscereReport(text);
+    assert.ok(report, "off-schema report still parses");
+    assert.equal(report.context, "Suggestion display: marks not nodes.");
+    assert.equal(report.recoveredFromField, "capture.reusableSummary");
+    assert.equal(report.recoveredFromProse, undefined);
+  });
+
+  it("prefers a top-level summary over capture.reusableSummary", () => {
+    const report = parseCognoscereReport(
+      ["```json", JSON.stringify({
+        context: { mode: "quick" },
+        summary: "Top-level summary wins.",
+        capture: { reusableSummary: "ignored" },
+      }), "```"].join("\n"),
+    );
+    assert.ok(report);
+    assert.equal(report.context, "Top-level summary wins.");
+    assert.equal(report.recoveredFromField, "summary");
+  });
+
+  it("reads a confidence object's overall score", () => {
+    const high = parseCognoscereReport(
+      reportBlock({ context: "x", confidence: { overall: 0.74 } }),
+    );
+    const low = parseCognoscereReport(
+      reportBlock({ context: "x", confidence: { overall: 0.2 } }),
+    );
+    assert.equal(high?.confidence, "high");
+    assert.equal(low?.confidence, "low");
+  });
 });
 
 describe("renderCognoscereContext", () => {
@@ -200,6 +241,21 @@ describe("renderCognoscereContext", () => {
     assert.ok(noteAt > 0, rendered);
     assert.ok(footerAt > noteAt, "the note sits above the footer");
     assert.match(rendered, /Citations:.*kroenke2003phq2/);
+  });
+
+  it("renders a recovery note naming the source field for a field-recovered context", () => {
+    const report = parseCognoscereReport(
+      ["```json", JSON.stringify({
+        context: { mode: "quick" },
+        capture: { reusableSummary: "Suggestion display: marks not nodes." },
+      }), "```"].join("\n"),
+    );
+    assert.ok(report);
+    const rendered = renderCognoscereContext(report);
+    const noteAt = rendered.indexOf("context recovered from `capture.reusableSummary`");
+    const footerAt = rendered.indexOf("\n---\n");
+    assert.ok(noteAt > 0, rendered);
+    assert.ok(footerAt > noteAt, "the note sits above the footer");
   });
 
   it("renders a skipped capture and its reason in the footer", () => {

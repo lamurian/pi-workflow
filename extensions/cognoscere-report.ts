@@ -2,6 +2,8 @@
 // block its final message carries, then render the distilled context block
 // (capped) plus the footer of evidence the main session receives.
 
+import { recoverConfidence, recoverContextField } from "./cognoscere-report-recover.ts";
+
 /** Maximum context lines kept before truncation. */
 export const MAX_CONTEXT_LINES = 120;
 
@@ -62,6 +64,8 @@ export interface CognoscereReport {
   reason?: string;
   /** True when `context` was recovered from the prose before the report block. */
   recoveredFromProse?: boolean;
+  /** Field an off-schema context was recovered from, e.g. `capture.reusableSummary`. */
+  recoveredFromField?: string;
 }
 
 /** Result of capping the context markdown. */
@@ -256,20 +260,22 @@ export function parseCognoscereReport(text: string): CognoscereReport | undefine
   if (rec === undefined) return undefined;
 
   const fieldContext = typeof rec.context === "string" ? rec.context.trim() : "";
+  const recovered = fieldContext || prose ? undefined : recoverContextField(rec);
   const report: CognoscereReport = {
-    context: fieldContext || prose,
+    context: fieldContext || prose || recovered?.text || "",
     citations: parseCitations(rec.citations),
     kbHits: parseKbHits(rec.kbHits),
     webSources: parseWebSources(rec.webSources),
     notesStaged: parseStringArray(rec.notesStaged),
     ingested: parseIngested(rec.ingested),
     gaps: parseStringArray(rec.gaps),
-    confidence: parseConfidence(rec.confidence),
+    confidence: parseConfidence(recoverConfidence(rec.confidence)),
     capture: parseCapture(rec.capture),
   };
   const reason = asString(rec.reason);
   if (reason) report.reason = reason;
-  if (!fieldContext && report.context) report.recoveredFromProse = true;
+  if (!fieldContext && prose) report.recoveredFromProse = true;
+  if (recovered) report.recoveredFromField = recovered.field;
   return report;
 }
 
@@ -345,6 +351,11 @@ export function renderCognoscereContext(report: CognoscereReport): string {
   if (report.recoveredFromProse) {
     parts.push(
       "> [context recovered from the child's prose: the report block left `context` empty]",
+    );
+  }
+  if (report.recoveredFromField) {
+    parts.push(
+      `> [context recovered from \`${report.recoveredFromField}\`: the report block's \`context\` was not a usable string]`,
     );
   }
   parts.push(renderFooter(report));
