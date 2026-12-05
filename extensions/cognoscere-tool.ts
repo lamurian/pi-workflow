@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { effectiveCapture, resolveParadocsRoot, type CognoscereCapture, type CognoscereDepth } from "./cognoscere-args.ts";
+import { loadCognoscerePrompt } from "./cognoscere-call.ts";
 import { runCognoscereJob, type CognoscereJobResult, type CognoscereMilestone } from "./cognoscere-runner.ts";
 import { COGNOSCERE_DEPTHS, COGNOSCERE_THINKING_LEVELS } from "./workflow-config-schema.ts";
 import { loadWorkflowConfig } from "./paths.ts";
@@ -421,7 +422,7 @@ export function registerCognoscereTool(pi: ExtensionAPI): void {
 
       try {
         const result = await runCognoscereJob({
-          systemPrompt: "",
+          systemPrompt: await loadCognoscerePrompt(),
           task: params.question,
           cwd: ctx.cwd,
           root,
