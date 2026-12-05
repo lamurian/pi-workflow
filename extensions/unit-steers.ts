@@ -41,14 +41,16 @@ export const WRAP_UP_STEER_MESSAGE =
 /**
  * Wrap-up steer delivered once when a research child nears its deadline.
  *
- * Names the cognoscere report fields, so the child emits the research
- * report block instead of the implementer report (status, findings,
- * nextSteps), which the report parser cannot read.
+ * Names the cognoscere report fields and states the `context` and
+ * `confidence` field types, so the child emits the research report block
+ * instead of the implementer report (status, findings, nextSteps), which
+ * the report parser cannot read.
  */
 export const COGNOSCERE_WRAP_UP_STEER_MESSAGE =
   "time budget nearly exhausted: stop researching and emit the JSON report now " +
   "with context, citations, kbHits, webSources, notesStaged, ingested, gaps, " +
-  "confidence and capture";
+  "confidence and capture. context must be a non-empty markdown string with " +
+  'your answer; confidence must be "low", "medium" or "high".';
 
 /** Tool names whose call means the unit is writing to disk. */
 const WRITE_TOOLS = new Set(["write", "edit", "delete_file"]);

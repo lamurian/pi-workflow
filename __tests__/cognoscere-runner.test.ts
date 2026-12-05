@@ -373,6 +373,33 @@ describe("cognoscere soft deadline steer", () => {
     assert.doesNotMatch(COGNOSCERE_WRAP_UP_STEER_MESSAGE, /status|findings|nextSteps/i);
   });
 
+  it("states the context and confidence field types", () => {
+    for (const field of [
+      "context",
+      "citations",
+      "kbHits",
+      "webSources",
+      "notesStaged",
+      "ingested",
+      "gaps",
+      "confidence",
+      "capture",
+    ]) {
+      assert.match(COGNOSCERE_WRAP_UP_STEER_MESSAGE, new RegExp(field), `names ${field}`);
+    }
+    assert.doesNotMatch(COGNOSCERE_WRAP_UP_STEER_MESSAGE, /status|findings|nextSteps/i);
+    assert.match(
+      COGNOSCERE_WRAP_UP_STEER_MESSAGE,
+      /context must be a non-empty markdown string/i,
+      "context is stated as a non-empty markdown string",
+    );
+    assert.match(
+      COGNOSCERE_WRAP_UP_STEER_MESSAGE,
+      /confidence must be "low", "medium" or "high"/i,
+      "confidence is stated as low, medium or high",
+    );
+  });
+
   it("steers the research child at 70% of the budget with the cognoscere message", async () => {
     const { spawn, calls, steers } = fakeSpawn([
       { holdMs: 400, code: 1 },
