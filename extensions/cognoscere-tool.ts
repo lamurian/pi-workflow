@@ -9,11 +9,12 @@ import { join } from "node:path";
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { effectiveCapture, resolveParadocsRoot, type CognoscereCapture, type CognoscereDepth } from "./cognoscere-args.ts";
-import { loadCognoscerePrompt } from "./cognoscere-call.ts";
+import { loadCognoscerePrompt, resolveCognoscereModelRef } from "./cognoscere-call.ts";
 import { runCognoscereJob, type CognoscereJobResult, type CognoscereMilestone } from "./cognoscere-runner.ts";
 import { COGNOSCERE_DEPTHS, COGNOSCERE_THINKING_LEVELS } from "./workflow-config-schema.ts";
 import { loadWorkflowConfig } from "./paths.ts";
 import { loadState, type WorkflowPhase } from "./state.ts";
+import { formatModelRef } from "./process-utils.ts";
 
 /** UI status key the cognoscere progress line owns. */
 export const COGNOSCERE_STATUS_KEY = "cognoscere";
@@ -425,6 +426,8 @@ export function registerCognoscereTool(pi: ExtensionAPI): void {
       };
       setStatus(`✦ cognoscere ${childId}: researching (${depth}, capture ${capture})`);
 
+      const modelRef = resolveCognoscereModelRef(config.model, formatModelRef(ctx.model));
+
       try {
         const result = await runCognoscereJob({
           systemPrompt: await loadCognoscerePrompt(),
@@ -436,6 +439,7 @@ export function registerCognoscereTool(pi: ExtensionAPI): void {
           thinking: config.thinking,
           timeoutMs: config.timeoutMs,
           jobId: childId,
+          ...(modelRef ? { modelRef } : {}),
           ...(signal ? { signal } : {}),
           onMilestone: (milestone) => {
             const line = formatCognoscereMilestone(milestone);

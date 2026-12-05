@@ -1,7 +1,21 @@
 import { describe, it } from "vitest";
 import assert from "node:assert/strict";
 import { buildCognoscereArgs } from "../extensions/cognoscere-args.ts";
-import { loadCognoscerePrompt } from "../extensions/cognoscere-call.ts";
+import { loadCognoscerePrompt, resolveCognoscereModelRef } from "../extensions/cognoscere-call.ts";
+
+describe("resolveCognoscereModelRef", () => {
+  it("prefers the configured model over the session ref", () => {
+    assert.equal(
+      resolveCognoscereModelRef("anthropic/claude-opus-4", "openai/gpt-5"),
+      "anthropic/claude-opus-4",
+    );
+  });
+
+  it("falls back to the session ref and then undefined", () => {
+    assert.equal(resolveCognoscereModelRef(undefined, "openai/gpt-5"), "openai/gpt-5");
+    assert.equal(resolveCognoscereModelRef(undefined, undefined), undefined);
+  });
+});
 
 describe("loadCognoscerePrompt", () => {
   it("loads the child prompt with its report schema", async () => {
