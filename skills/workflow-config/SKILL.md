@@ -36,6 +36,14 @@ Positive integers only:
 - `finalize.maxManualAssertions`
 - `finalize.maxTaskBytes`
 
+## cognoscere
+
+- `cognoscere.autoEscalate` (default `true`): when a quick, knowledge-base-only
+  research run misses (failed, uncited, no knowledge-base hits or low
+  confidence), it is re-run once at standard depth with web research and
+  citation resolution. Setting it to `false` disables that automatic re-run, so
+  the caller gets only the quick answer and must decide what to do next.
+
 ## timeouts
 
 Top-level `timeouts` block, optional positive integers (milliseconds) only:
