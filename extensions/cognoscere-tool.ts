@@ -10,6 +10,7 @@ import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent"
 import { Type } from "typebox";
 import { effectiveCapture, resolveParadocsRoot, type CognoscereCapture, type CognoscereDepth } from "./cognoscere-args.ts";
 import { loadCognoscerePrompt, resolveCognoscereModelRef } from "./cognoscere-call.ts";
+import { restoredCapture } from "./cognoscere-escalate.ts";
 import {
   DEFAULT_COGNOSCERE_TIMEOUT_MS,
   runCognoscereJob,
@@ -36,10 +37,8 @@ export const COGNOSCERE_DEFAULTS = {
   maxCallsPerPhase: 5,
   maxConcurrency: 3,
   allowIngest: true,
+  autoEscalate: true,
 } as const;
-
-/** Capture levels ordered from least to most permissive. */
-const RANKED_CAPTURES: readonly CognoscereCapture[] = ["none", "stage", "ingest"];
 
 /** Resolved run shape: every default filled in, capture ceiling clamped. */
 export interface CognoscereRuntimeConfig {
@@ -57,6 +56,8 @@ export interface CognoscereRuntimeConfig {
   maxConcurrency: number;
   /** Whether the child may ingest staged notes into the knowledge base. */
   allowIngest: boolean;
+  /** Whether a deficient quick job is re-run once at standard depth. */
+  autoEscalate: boolean;
   /** Highest capture the child may ever be granted. */
   maxCapture: CognoscereCapture;
   /** Canonical `provider/id` model for the child; absent means the parent's model. */
@@ -147,6 +148,8 @@ export function resolveCognoscereConfig(raw?: unknown): CognoscereRuntimeConfig 
   const enabled = typeof block.enabled === "boolean" ? block.enabled : COGNOSCERE_DEFAULTS.enabled;
   const allowIngest =
     typeof block.allowIngest === "boolean" ? block.allowIngest : COGNOSCERE_DEFAULTS.allowIngest;
+  const autoEscalate =
+    typeof block.autoEscalate === "boolean" ? block.autoEscalate : COGNOSCERE_DEFAULTS.autoEscalate;
   const maxConcurrency = Math.min(
     asPositiveInt(block.maxConcurrency, COGNOSCERE_DEFAULTS.maxConcurrency),
     COGNOSCERE_MAX_CONCURRENCY,
@@ -157,6 +160,7 @@ export function resolveCognoscereConfig(raw?: unknown): CognoscereRuntimeConfig 
   return {
     enabled,
     allowIngest,
+    autoEscalate,
     defaultDepth: asDepth(block.defaultDepth, COGNOSCERE_DEFAULTS.defaultDepth),
     thinking: asThinking(block.thinking, COGNOSCERE_DEFAULTS.thinking),
     timeoutMs: asPositiveInt(block.timeoutMs, COGNOSCERE_DEFAULTS.timeoutMs),
@@ -170,8 +174,9 @@ export function resolveCognoscereConfig(raw?: unknown): CognoscereRuntimeConfig 
 /**
  * Clamp a requested capture to what the config and depth allow.
  *
- * `quick` depth is KB-only, so it always degrades to `none`; without
- * `allowIngest` the ceiling is `stage`.
+ * `quick` depth is KB-only, so it always degrades to `none`; the remaining
+ * capture is clamped to the configured ceiling by {@link restoredCapture}, so
+ * the ceiling order lives in one place.
  *
  * @param config    - Resolved config carrying the capture ceiling.
  * @param depth     - Requested depth.
@@ -183,9 +188,7 @@ export function clampCognoscereCapture(
   depth: CognoscereDepth,
   requested: CognoscereCapture,
 ): CognoscereCapture {
-  const ceiling = Math.min(RANKED_CAPTURES.indexOf(config.maxCapture), RANKED_CAPTURES.length - 1);
-  const wanted = RANKED_CAPTURES.indexOf(effectiveCapture(depth, requested));
-  return RANKED_CAPTURES[Math.max(0, Math.min(ceiling, wanted))];
+  return restoredCapture(config.maxCapture, effectiveCapture(depth, requested));
 }
 
 /**

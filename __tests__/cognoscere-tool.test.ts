@@ -149,6 +149,7 @@ describe("resolveCognoscereConfig", () => {
       maxCallsPerPhase: 5,
       maxConcurrency: 3,
       allowIngest: true,
+      autoEscalate: true,
       maxCapture: "ingest",
     });
     assert.deepEqual(COGNOSCERE_DEFAULTS, {
@@ -159,7 +160,14 @@ describe("resolveCognoscereConfig", () => {
       maxCallsPerPhase: 5,
       maxConcurrency: 3,
       allowIngest: true,
+      autoEscalate: true,
     });
+  });
+
+  it("honours an explicit autoEscalate false", () => {
+    const config = resolveCognoscereConfig({ cognoscere: { autoEscalate: false } });
+    assert.equal(config.autoEscalate, false);
+    assert.equal(resolveCognoscereConfig().autoEscalate, true);
   });
 
   it("honours workflow.json overrides", () => {
@@ -195,6 +203,21 @@ describe("resolveCognoscereConfig", () => {
       clampCognoscereCapture(config, "deep", "ingest"),
       "stage",
       "an ingest request degrades to stage",
+    );
+  });
+
+  it("keeps an ingest request at standard depth, clamped to the ceiling", () => {
+    const config = resolveCognoscereConfig();
+    assert.equal(
+      clampCognoscereCapture(config, "standard", "ingest"),
+      "ingest",
+      "an ingest request survives at standard depth under an ingest ceiling",
+    );
+    const staged = resolveCognoscereConfig({ cognoscere: { allowIngest: false } });
+    assert.equal(
+      clampCognoscereCapture(staged, "standard", "ingest"),
+      "stage",
+      "the configured ceiling clamps the requested ingest capture",
     );
   });
 });

@@ -88,6 +88,8 @@ export interface CognoscereConfig {
   maxConcurrency?: number;
   /** Allow the child to ingest staged notes into the KB. @default true */
   allowIngest?: boolean;
+  /** Re-run a deficient quick research job once at standard depth. @default true */
+  autoEscalate?: boolean;
   /**
    * Canonical `provider/id` model for the research child; defaults to the
    * parent session's model.
@@ -211,6 +213,9 @@ export function validateWorkflowConfig(config: unknown): string[] {
       }
       if (cog.allowIngest !== undefined && typeof cog.allowIngest !== "boolean") {
         errors.push("cognoscere.allowIngest: expected boolean");
+      }
+      if (cog.autoEscalate !== undefined && typeof cog.autoEscalate !== "boolean") {
+        errors.push("cognoscere.autoEscalate: expected boolean");
       }
       if (cog.defaultDepth !== undefined && !COGNOSCERE_DEPTHS.includes(cog.defaultDepth as never)) {
         errors.push(`cognoscere.defaultDepth: expected ${COGNOSCERE_DEPTHS.map((d) => `"${d}"`).join(", ")}`);

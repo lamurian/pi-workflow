@@ -68,10 +68,24 @@ describe("validateWorkflowConfig", () => {
           maxCallsPerPhase: 6,
           maxConcurrency: 3,
           allowIngest: true,
+          autoEscalate: true,
         },
       }),
       [],
     );
+  });
+
+  it("accepts autoEscalate only as a boolean", () => {
+    for (const value of [true, false]) {
+      assert.deepEqual(validateWorkflowConfig({ cognoscere: { autoEscalate: value } }), [], String(value));
+    }
+    for (const bad of ["yes", 1, null]) {
+      const errs = validateWorkflowConfig({ cognoscere: { autoEscalate: bad } });
+      assert.ok(
+        errs.some((e) => e.startsWith("cognoscere.autoEscalate")),
+        `${JSON.stringify(bad)} must be rejected`,
+      );
+    }
   });
 
   it("rejects non-boolean cognoscere.enabled and unknown thinking level", () => {
