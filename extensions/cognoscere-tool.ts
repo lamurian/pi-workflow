@@ -10,10 +10,9 @@ import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent"
 import { Type } from "typebox";
 import { effectiveCapture, resolveParadocsRoot, type CognoscereCapture, type CognoscereDepth } from "./cognoscere-args.ts";
 import { loadCognoscerePrompt, resolveCognoscereModelRef } from "./cognoscere-call.ts";
-import { restoredCapture } from "./cognoscere-escalate.ts";
+import { restoredCapture, runWithEscalation } from "./cognoscere-escalate.ts";
 import {
   DEFAULT_COGNOSCERE_TIMEOUT_MS,
-  runCognoscereJob,
   type CognoscereJobResult,
   type CognoscereMilestone,
 } from "./cognoscere-runner.ts";
@@ -356,8 +355,9 @@ export function cognoscereFailureResult(result: CognoscereJobResult): Cognoscere
  *
  * Resolves the config from workflow.json, gates the phase, resolves the
  * paradocs root (no spawn, explicit missing-package message when absent),
- * then spawns one research job, mirrors its milestones onto the cognoscere UI
- * status key, and returns the rendered context.
+ * then runs the research through {@link runWithEscalation}, mirrors its
+ * milestones (including escalation) onto the cognoscere UI status key, and
+ * returns the rendered context followed by any escalation note.
  *
  * @param pi - ExtensionAPI reference.
  */
@@ -382,7 +382,13 @@ export function registerCognoscereTool(pi: ExtensionAPI): void {
     parameters: Type.Object({
       question: Type.String({ description: "The research question to answer" }),
       depth: Type.Optional(
-        Type.String({ description: 'Research depth: "quick", "standard" (default) or "deep"' }),
+        Type.String({
+          description:
+            'Research depth: "quick", "standard" (default) or "deep". ' +
+            "Quick is knowledge-base only and offline (no web tools); when the knowledge base " +
+            "has no answer it escalates automatically to standard with web research and " +
+            "citations. Do not re-run the same question yourself.",
+        }),
       ),
       capture: Type.Optional(
         Type.String({ description: 'KB capture: "none" (default), "stage" or "ingest"' }),
@@ -428,7 +434,6 @@ export function registerCognoscereTool(pi: ExtensionAPI): void {
 
       tracker.calls[phase] = (tracker.calls[phase] ?? 0) + 1;
       const childId = `cognoscere-${phase}-${tracker.calls[phase]}`;
-      tracker.children.push({ id: childId, phase, question: params.question, capture });
 
       const setStatus = (text: string | undefined): void => {
         ctx.ui.setStatus(COGNOSCERE_STATUS_KEY, text);
@@ -436,33 +441,41 @@ export function registerCognoscereTool(pi: ExtensionAPI): void {
       setStatus(`✦ cognoscere ${childId}: researching (${depth}, capture ${capture})`);
 
       const modelRef = resolveCognoscereModelRef(config.model, formatModelRef(ctx.model));
+      const handleMilestone = (milestone: CognoscereMilestone): void => {
+        const line = formatCognoscereMilestone(milestone);
+        setStatus(`✦ ${childId}: ${milestone.kind}`);
+        ctx.ui.notify(line, milestone.kind === "failed" ? "warning" : "info");
+      };
 
       try {
-        const result = await runCognoscereJob({
-          systemPrompt: await loadCognoscerePrompt(),
-          task: params.question,
-          cwd: ctx.cwd,
-          root,
+        const outcome = await runWithEscalation({
+          jobOptions: {
+            systemPrompt: await loadCognoscerePrompt(),
+            task: params.question,
+            cwd: ctx.cwd,
+            root,
+            thinking: config.thinking,
+            timeoutMs: config.timeoutMs,
+            jobId: childId,
+            ...(modelRef ? { modelRef } : {}),
+            ...(signal ? { signal } : {}),
+            onMilestone: handleMilestone,
+          },
           depth,
           capture,
-          thinking: config.thinking,
-          timeoutMs: config.timeoutMs,
-          jobId: childId,
-          ...(modelRef ? { modelRef } : {}),
-          ...(signal ? { signal } : {}),
-          onMilestone: (milestone) => {
-            const line = formatCognoscereMilestone(milestone);
-            setStatus(`✦ ${childId}: ${milestone.kind}`);
-            ctx.ui.notify(line, milestone.kind === "failed" ? "warning" : "info");
-          },
+          requestedCapture: requested,
+          config,
+          tracker,
+          currentChildId: childId,
+          onMilestone: handleMilestone,
         });
 
+        const result = outcome.result;
         if (!result.ok || !result.context) {
           return cognoscereFailureResult(result);
         }
-        return textResult(result.context);
+        return textResult(outcome.note ? `${result.context}\n\n${outcome.note}` : result.context);
       } finally {
-        tracker.children = tracker.children.filter((child) => child.id !== childId);
         setStatus(undefined);
       }
     },
