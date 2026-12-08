@@ -348,6 +348,9 @@ export function renderCognoscereContext(report: CognoscereReport): string {
       `> [context truncated: kept ${Buffer.byteLength(capped.text, "utf8")} of ${capped.totalBytes} bytes and at most ${MAX_CONTEXT_LINES} of ${capped.totalLines} lines]`,
     );
   }
+  if (report.citations.length === 0) {
+    parts.push("> [no citations: unverified model knowledge]");
+  }
   if (report.recoveredFromProse) {
     parts.push(
       "> [context recovered from the child's prose: the report block left `context` empty]",

@@ -290,6 +290,27 @@ describe("renderCognoscereContext", () => {
     assert.ok(body.length < context.length);
   });
 
+  it("labels an uncited answer with a no-citations marker above the footer", () => {
+    const rendered = renderCognoscereContext(
+      sampleReport({ context: "## Context\n\nBody.", citations: [] }),
+    );
+    const markerAt = rendered.indexOf("> [no citations: unverified model knowledge]");
+    const footerAt = rendered.indexOf("\n---\n");
+    assert.ok(markerAt > 0, rendered);
+    assert.ok(footerAt > markerAt, "the marker sits above the footer");
+    assert.ok(
+      rendered.slice(markerAt, footerAt).includes("no citations"),
+      "the marker is its own part, not inside the footer",
+    );
+  });
+
+  it("emits no no-citations marker when the report carries a citation", () => {
+    const rendered = renderCognoscereContext(
+      sampleReport({ citations: [{ citekey: "smith2020" }] }),
+    );
+    assert.doesNotMatch(rendered, /no citations: unverified model knowledge/);
+  });
+
   it("still renders the footer for a truncated context", () => {
     const context = Array.from({ length: 500 }, (_, i) => `line ${i + 1}`).join("\n");
     const rendered = renderCognoscereContext(
