@@ -6,10 +6,15 @@ import {
   escalationMilestone,
   needsDepthEscalation,
   restoredCapture,
+  runWithEscalation,
   type EscalationInput,
 } from "../extensions/cognoscere-escalate.ts";
 import type { CognoscereDepth, CognoscereCapture } from "../extensions/cognoscere-args.ts";
-import type { CognoscereJobResult, CognoscereMilestone } from "../extensions/cognoscere-runner.ts";
+import type {
+  CognoscereJobOptions,
+  CognoscereJobResult,
+  CognoscereMilestone,
+} from "../extensions/cognoscere-runner.ts";
 import type { CognoscereReport } from "../extensions/cognoscere-report.ts";
 import type { CognoscereRuntimeConfig, CognoscereTracker } from "../extensions/cognoscere-tool.ts";
 
@@ -216,5 +221,77 @@ describe("decideEscalation", () => {
   it("escalates while the phase still has a call slot", () => {
     const decision = decideEscalation(escalation({ tracker: tracker(4) }));
     assert.equal(decision.escalate, true);
+  });
+});
+
+/** Build the shared job options for a runWithEscalation test. */
+function jobOptions(): Omit<CognoscereJobOptions, "depth" | "capture"> {
+  return { systemPrompt: "you research", task: "what is pi", cwd: "/tmp" };
+}
+
+describe("runWithEscalation", () => {
+  it("runs a second job at depth standard when the quick result needs escalation", async () => {
+    const runs: CognoscereJobOptions[] = [];
+    const run = async (options: CognoscereJobOptions): Promise<CognoscereJobResult> => {
+      runs.push(options);
+      return options.depth === "quick" ? job(true, "quick", 0) : job(true, "standard", 2);
+    };
+    const outcome = await runWithEscalation({
+      jobOptions: jobOptions(),
+      depth: "quick",
+      capture: "none",
+      requestedCapture: "ingest",
+      config: config("ingest"),
+      tracker: tracker(),
+      currentChildId: "c1",
+      run,
+    });
+
+    assert.equal(runs.length, 2);
+    assert.equal(runs[0]?.depth, "quick");
+    assert.equal(runs[1]?.depth, "standard");
+    assert.equal(runs[1]?.capture, "ingest");
+    assert.equal(outcome.result.depth, "standard");
+    assert.deepEqual(outcome.escalated, { depth: "standard", capture: "ingest" });
+  });
+
+  it("returns the escalated context with a note naming the escalation from quick to standard", async () => {
+    const run = async (options: CognoscereJobOptions): Promise<CognoscereJobResult> =>
+      options.depth === "quick" ? job(true, "quick", 0) : job(true, "standard", 2);
+    const outcome = await runWithEscalation({
+      jobOptions: jobOptions(),
+      depth: "quick",
+      capture: "none",
+      requestedCapture: "ingest",
+      config: config("ingest"),
+      tracker: tracker(),
+      currentChildId: "c1",
+      run,
+    });
+
+    assert.equal(outcome.result.ok, true);
+    assert.match(outcome.note ?? "", /escalated from quick to standard/);
+  });
+
+  it("increments the per-phase call count and emits exactly one escalate milestone", async () => {
+    const milestones: CognoscereMilestone[] = [];
+    const run = async (options: CognoscereJobOptions): Promise<CognoscereJobResult> =>
+      options.depth === "quick" ? job(true, "quick", 0) : job(true, "standard", 2);
+    const state = tracker();
+    await runWithEscalation({
+      jobOptions: jobOptions(),
+      depth: "quick",
+      capture: "none",
+      requestedCapture: "ingest",
+      config: config("ingest"),
+      tracker: state,
+      currentChildId: "c1",
+      run,
+      onMilestone: (milestone) => milestones.push(milestone),
+    });
+
+    assert.equal(state.calls.discussing, 1);
+    assert.equal(milestones.length, 1);
+    assert.equal(milestones[0]?.kind, "escalate");
   });
 });

@@ -1,5 +1,10 @@
+import { runCognoscereJob } from "./cognoscere-runner.ts";
 import type { CognoscereCapture, CognoscereDepth } from "./cognoscere-args.ts";
-import type { CognoscereJobResult, CognoscereMilestone } from "./cognoscere-runner.ts";
+import type {
+  CognoscereJobOptions,
+  CognoscereJobResult,
+  CognoscereMilestone,
+} from "./cognoscere-runner.ts";
 import type { CognoscereRuntimeConfig, CognoscereTracker } from "./cognoscere-tool.ts";
 
 /** Inputs required to build an escalation milestone. */
@@ -159,4 +164,105 @@ export function needsDepthEscalation(result: CognoscereJobResult): boolean {
  */
 export function escalationDepth(depth: CognoscereDepth): CognoscereDepth {
   return depth === "quick" ? "standard" : depth;
+}
+
+/** Injectable research runner used by the escalation wrapper. */
+export type CognoscereJobRun = (
+  options: CognoscereJobOptions,
+) => Promise<CognoscereJobResult>;
+
+/** Inputs required to run one job with optional automatic escalation. */
+export interface RunWithEscalationInput {
+  /** Job options shared by the first and the escalated run. */
+  jobOptions: Omit<CognoscereJobOptions, "depth" | "capture">;
+  /** Depth the caller requested for the first run. */
+  depth: CognoscereDepth;
+  /** Capture the first run is granted. */
+  capture: CognoscereCapture;
+  /** Capture the caller originally asked for, restored on escalation. */
+  requestedCapture: CognoscereCapture;
+  /** Resolved runtime config, including the capture ceiling. */
+  config: EscalationConfig;
+  /** Per-phase spawn bookkeeping and live children. */
+  tracker: CognoscereTracker;
+  /** Id of the child whose result is being judged, when it is still tracked. */
+  currentChildId?: string;
+  /** Research runner seam; production uses {@link runCognoscereJob}. */
+  run?: CognoscereJobRun;
+  /** Sink for the escalation milestone. */
+  onMilestone?: (milestone: CognoscereMilestone) => void;
+}
+
+/** Outcome of a job run that may have escalated once. */
+export interface RunWithEscalationResult {
+  /** Escalated result when the re-run succeeded, otherwise the quick result. */
+  result: CognoscereJobResult;
+  /** Caller-facing markdown note describing the escalation outcome. */
+  note?: string;
+  /** Depth and capture the successful escalated run used. */
+  escalated?: { depth: CognoscereDepth; capture: CognoscereCapture };
+}
+
+/**
+ * Run a research job once, and re-run it at greater depth when the quick
+ * result needs an escalation the policy allows.
+ *
+ * The first run uses the requested depth/capture. When the result warrants
+ * escalation and {@link decideEscalation} agrees, the per-phase call count is
+ * incremented, one escalate milestone is emitted, and the same job options run
+ * at the planned depth/capture. A failed escalated run leaves the caller with
+ * the quick result and an honest note; a successful one is returned instead.
+ *
+ * @param input - Job options, request, policy inputs, and optional seams.
+ * @returns The winning result plus a note and the escalated shape when applied.
+ */
+export async function runWithEscalation(
+  input: RunWithEscalationInput,
+): Promise<RunWithEscalationResult> {
+  const run = input.run ?? runCognoscereJob;
+  const quick = await run({
+    ...input.jobOptions,
+    depth: input.depth,
+    capture: input.capture,
+  });
+
+  if (!needsDepthEscalation(quick)) return { result: quick };
+
+  const decision = decideEscalation({
+    result: quick,
+    requestedCapture: input.requestedCapture,
+    config: input.config,
+    tracker: input.tracker,
+    ...(input.currentChildId ? { currentChildId: input.currentChildId } : {}),
+  });
+  if (!decision.escalate) {
+    return { result: quick, note: `> [escalation skipped: ${decision.reason}]` };
+  }
+
+  input.tracker.calls[input.tracker.phase] =
+    (input.tracker.calls[input.tracker.phase] ?? 0) + 1;
+  input.onMilestone?.(escalationMilestone({
+    attempt: quick.attempts + 1,
+    thinking: input.config.thinking,
+    from: quick.depth,
+    to: decision.depth,
+  }));
+
+  const escalated = await run({
+    ...input.jobOptions,
+    depth: decision.depth,
+    capture: decision.capture,
+  });
+  if (!escalated.ok) {
+    return {
+      result: quick,
+      note: `> [escalated from ${quick.depth} to ${decision.depth} failed: keeping the ${quick.depth} answer]`,
+    };
+  }
+
+  return {
+    result: escalated,
+    note: `> [escalated from ${quick.depth} to ${decision.depth}: the knowledge base had no answer, re-researched with web and citations]`,
+    escalated: { depth: decision.depth, capture: decision.capture },
+  };
 }
