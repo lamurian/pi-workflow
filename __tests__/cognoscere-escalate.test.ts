@@ -230,6 +230,57 @@ function jobOptions(): Omit<CognoscereJobOptions, "depth" | "capture"> {
 }
 
 describe("runWithEscalation", () => {
+  it("returns the quick context with a warning note when the escalated job comes back without context", async () => {
+    const quick = job(true, "quick", 0);
+    quick.context = "quick answer";
+    const empty = job(true, "standard", 2);
+    empty.report!.context = "";
+    const run = async (options: CognoscereJobOptions): Promise<CognoscereJobResult> =>
+      options.depth === "quick" ? quick : empty;
+    const outcome = await runWithEscalation({
+      jobOptions: jobOptions(),
+      depth: "quick",
+      capture: "none",
+      requestedCapture: "ingest",
+      config: config("ingest"),
+      tracker: tracker(),
+      currentChildId: "c1",
+      run,
+    });
+
+    assert.equal(outcome.result, quick);
+    assert.equal(outcome.result.context, "quick answer");
+    assert.equal(outcome.escalated, undefined);
+    assert.match(outcome.note ?? "", /failed/);
+  });
+
+  it("removes the child it registered from the tracker when the escalated job throws, and returns the quick context with a warning note", async () => {
+    const quick = job(true, "quick", 0);
+    quick.context = "quick answer";
+    const state = tracker();
+    const run = async (options: CognoscereJobOptions): Promise<CognoscereJobResult> => {
+      if (options.depth === "quick") return quick;
+      assert.equal(state.children.length, 1);
+      throw new Error("escalated job exploded");
+    };
+    const outcome = await runWithEscalation({
+      jobOptions: jobOptions(),
+      depth: "quick",
+      capture: "none",
+      requestedCapture: "ingest",
+      config: config("ingest"),
+      tracker: state,
+      currentChildId: "c1",
+      run,
+    });
+
+    assert.equal(state.children.length, 0);
+    assert.equal(outcome.result, quick);
+    assert.equal(outcome.result.context, "quick answer");
+    assert.equal(outcome.escalated, undefined);
+    assert.match(outcome.note ?? "", /failed/);
+  });
+
   it("runs a second job at depth standard when the quick result needs escalation", async () => {
     const runs: CognoscereJobOptions[] = [];
     const run = async (options: CognoscereJobOptions): Promise<CognoscereJobResult> => {

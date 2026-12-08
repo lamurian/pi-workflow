@@ -5,7 +5,11 @@ import type {
   CognoscereJobResult,
   CognoscereMilestone,
 } from "./cognoscere-runner.ts";
-import type { CognoscereRuntimeConfig, CognoscereTracker } from "./cognoscere-tool.ts";
+import type {
+  CognoscereLiveChild,
+  CognoscereRuntimeConfig,
+  CognoscereTracker,
+} from "./cognoscere-tool.ts";
 
 /** Inputs required to build an escalation milestone. */
 export interface EscalationMilestoneInput {
@@ -193,6 +197,27 @@ export interface RunWithEscalationInput {
   onMilestone?: (milestone: CognoscereMilestone) => void;
 }
 
+/** Live child entry carrying the depth the escalation wrapper registered. */
+interface EscalatedLiveChild extends CognoscereLiveChild {
+  /** Depth the child is currently researching at. */
+  depth: CognoscereDepth;
+}
+
+/**
+ * Whether an escalated result carries a usable answer.
+ *
+ * A run that reports success but returns no distilled context has nothing the
+ * caller could cite, so it counts as a failed escalation.
+ *
+ * @param result - Outcome of the escalated run.
+ * @returns True when the run succeeded and carried a non-empty context.
+ */
+function hasEscalatedContext(result: CognoscereJobResult): boolean {
+  if (!result.ok) return false;
+  const context = result.context ?? result.report?.context ?? "";
+  return context.trim().length > 0;
+}
+
 /** Outcome of a job run that may have escalated once. */
 export interface RunWithEscalationResult {
   /** Escalated result when the re-run succeeded, otherwise the quick result. */
@@ -220,49 +245,88 @@ export async function runWithEscalation(
   input: RunWithEscalationInput,
 ): Promise<RunWithEscalationResult> {
   const run = input.run ?? runCognoscereJob;
-  const quick = await run({
-    ...input.jobOptions,
-    depth: input.depth,
-    capture: input.capture,
-  });
+  const registeredChildId = input.currentChildId;
+  const alreadyTracked = registeredChildId !== undefined
+    && input.tracker.children.some((child) => child.id === registeredChildId);
 
-  if (!needsDepthEscalation(quick)) return { result: quick };
-
-  const decision = decideEscalation({
-    result: quick,
-    requestedCapture: input.requestedCapture,
-    config: input.config,
-    tracker: input.tracker,
-    ...(input.currentChildId ? { currentChildId: input.currentChildId } : {}),
-  });
-  if (!decision.escalate) {
-    return { result: quick, note: `> [escalation skipped: ${decision.reason}]` };
-  }
-
-  input.tracker.calls[input.tracker.phase] =
-    (input.tracker.calls[input.tracker.phase] ?? 0) + 1;
-  input.onMilestone?.(escalationMilestone({
-    attempt: quick.attempts + 1,
-    thinking: input.config.thinking,
-    from: quick.depth,
-    to: decision.depth,
-  }));
-
-  const escalated = await run({
-    ...input.jobOptions,
-    depth: decision.depth,
-    capture: decision.capture,
-  });
-  if (!escalated.ok) {
-    return {
-      result: quick,
-      note: `> [escalated from ${quick.depth} to ${decision.depth} failed: keeping the ${quick.depth} answer]`,
+  if (registeredChildId !== undefined && !alreadyTracked) {
+    const child: EscalatedLiveChild = {
+      id: registeredChildId,
+      phase: input.tracker.phase,
+      question: input.jobOptions.task,
+      capture: input.capture,
+      depth: input.depth,
     };
+    input.tracker.children.push(child);
   }
 
-  return {
-    result: escalated,
-    note: `> [escalated from ${quick.depth} to ${decision.depth}: the knowledge base had no answer, re-researched with web and citations]`,
-    escalated: { depth: decision.depth, capture: decision.capture },
-  };
+  try {
+    const quick = await run({
+      ...input.jobOptions,
+      depth: input.depth,
+      capture: input.capture,
+    });
+
+    if (!needsDepthEscalation(quick)) return { result: quick };
+
+    const decision = decideEscalation({
+      result: quick,
+      requestedCapture: input.requestedCapture,
+      config: input.config,
+      tracker: input.tracker,
+      ...(input.currentChildId ? { currentChildId: input.currentChildId } : {}),
+    });
+    if (!decision.escalate) {
+      return { result: quick, note: `> [escalation skipped: ${decision.reason}]` };
+    }
+
+    input.tracker.calls[input.tracker.phase] =
+      (input.tracker.calls[input.tracker.phase] ?? 0) + 1;
+    input.onMilestone?.(escalationMilestone({
+      attempt: quick.attempts + 1,
+      thinking: input.config.thinking,
+      from: quick.depth,
+      to: decision.depth,
+    }));
+
+    if (registeredChildId !== undefined) {
+      const child = input.tracker.children.find((entry) => entry.id === registeredChildId);
+      if (child) {
+        child.capture = decision.capture;
+        (child as EscalatedLiveChild).depth = decision.depth;
+      }
+    }
+
+    let escalated: CognoscereJobResult;
+    try {
+      escalated = await run({
+        ...input.jobOptions,
+        depth: decision.depth,
+        capture: decision.capture,
+      });
+    } catch {
+      return {
+        result: quick,
+        note: `> [escalated from ${quick.depth} to ${decision.depth} failed: keeping the ${quick.depth} answer]`,
+      };
+    }
+    if (!hasEscalatedContext(escalated)) {
+      return {
+        result: quick,
+        note: `> [escalated from ${quick.depth} to ${decision.depth} failed: keeping the ${quick.depth} answer]`,
+      };
+    }
+
+    return {
+      result: escalated,
+      note: `> [escalated from ${quick.depth} to ${decision.depth}: the knowledge base had no answer, re-researched with web and citations]`,
+      escalated: { depth: decision.depth, capture: decision.capture },
+    };
+  } finally {
+    if (registeredChildId !== undefined && !alreadyTracked) {
+      input.tracker.children = input.tracker.children.filter(
+        (child) => child.id !== registeredChildId,
+      );
+    }
+  }
 }
