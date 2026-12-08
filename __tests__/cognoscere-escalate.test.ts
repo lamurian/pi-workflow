@@ -1,12 +1,16 @@
 import { describe, it } from "vitest";
 import assert from "node:assert/strict";
 import {
+  decideEscalation,
   escalationDepth,
   needsDepthEscalation,
+  restoredCapture,
+  type EscalationInput,
 } from "../extensions/cognoscere-escalate.ts";
-import type { CognoscereDepth } from "../extensions/cognoscere-args.ts";
+import type { CognoscereDepth, CognoscereCapture } from "../extensions/cognoscere-args.ts";
 import type { CognoscereJobResult } from "../extensions/cognoscere-runner.ts";
 import type { CognoscereReport } from "../extensions/cognoscere-report.ts";
+import type { CognoscereRuntimeConfig, CognoscereTracker } from "../extensions/cognoscere-tool.ts";
 
 /** Build a job result with the given ok/depth and citations. */
 function job(
@@ -72,5 +76,111 @@ describe("escalationDepth", () => {
   it("keeps standard and deep unchanged", () => {
     assert.equal(escalationDepth("standard"), "standard");
     assert.equal(escalationDepth("deep"), "deep");
+  });
+});
+
+/** Build a runtime config with the capture ceiling under test. */
+function config(maxCapture: CognoscereCapture, autoEscalate = true): CognoscereRuntimeConfig & { autoEscalate?: boolean } {
+  return {
+    enabled: true,
+    defaultDepth: "standard",
+    thinking: "medium",
+    timeoutMs: 180_000,
+    maxCallsPerPhase: 5,
+    maxConcurrency: 3,
+    allowIngest: maxCapture === "ingest",
+    maxCapture,
+    autoEscalate,
+  };
+}
+
+/** Build tracker state with the given phase call count and live children. */
+function tracker(calls = 0, children: string[] = []): CognoscereTracker {
+  return {
+    phase: "discussing",
+    config: { maxCallsPerPhase: 5, maxConcurrency: 3 },
+    calls: { discussing: calls },
+    children: children.map((id, i) => ({
+      id,
+      phase: "discussing",
+      question: `q${i}`,
+      capture: "none" as CognoscereCapture,
+    })),
+  };
+}
+
+/** Assemble escalation input with sensible defaults. */
+function escalation(overrides: Partial<EscalationInput> = {}): EscalationInput {
+  return {
+    result: job(true, "quick", 0),
+    requestedCapture: "ingest",
+    config: config("ingest"),
+    tracker: tracker(),
+    currentChildId: "c1",
+    ...overrides,
+  };
+}
+
+describe("restoredCapture", () => {
+  it("returns a capture inside the ceiling unchanged", () => {
+    assert.equal(restoredCapture("ingest", "none"), "none");
+    assert.equal(restoredCapture("ingest", "stage"), "stage");
+    assert.equal(restoredCapture("ingest", "ingest"), "ingest");
+  });
+
+  it("degrades ingest to stage when the ceiling is stage", () => {
+    assert.equal(restoredCapture("stage", "ingest"), "stage");
+    assert.equal(restoredCapture("stage", "stage"), "stage");
+  });
+
+  it("degrades stage and ingest to none when the ceiling is none", () => {
+    assert.equal(restoredCapture("none", "stage"), "none");
+    assert.equal(restoredCapture("none", "ingest"), "none");
+  });
+});
+
+describe("decideEscalation", () => {
+  it("plans standard depth with the restored capture", () => {
+    const decision = decideEscalation(escalation());
+    assert.equal(decision.escalate, true);
+    assert.equal(decision.depth, "standard");
+    assert.equal(decision.capture, "ingest");
+  });
+
+  it("restores the requested capture under the configured ceiling", () => {
+    const decision = decideEscalation(
+      escalation({ requestedCapture: "ingest", config: config("stage") }),
+    );
+    assert.equal(decision.escalate, true);
+    assert.equal(decision.capture, "stage");
+  });
+
+  it("degrades the capture to none when another research child is live", () => {
+    const decision = decideEscalation(escalation({ tracker: tracker(0, ["c1", "c2"]) }));
+    assert.equal(decision.escalate, true);
+    assert.equal(decision.depth, "standard");
+    assert.equal(decision.capture, "none");
+  });
+
+  it("keeps the restored capture when only the current child is live", () => {
+    const decision = decideEscalation(escalation({ tracker: tracker(0, ["c1"]) }));
+    assert.equal(decision.capture, "ingest");
+  });
+
+  it("refuses with a reason naming autoEscalate when it is disabled", () => {
+    const decision = decideEscalation(escalation({ config: config("ingest", false) }));
+    assert.equal(decision.escalate, false);
+    assert.match(decision.reason, /autoEscalate/);
+  });
+
+  it("refuses with a reason naming the per-phase call cap when it is spent", () => {
+    const decision = decideEscalation(escalation({ tracker: tracker(5) }));
+    assert.equal(decision.escalate, false);
+    assert.match(decision.reason, /per-phase call cap/);
+  });
+
+  it("escalates while the phase still has a call slot", () => {
+    const decision = decideEscalation(escalation({ tracker: tracker(4) }));
+    assert.equal(decision.escalate, true);
   });
 });

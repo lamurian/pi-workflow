@@ -1,5 +1,109 @@
-import type { CognoscereDepth } from "./cognoscere-args.ts";
+import type { CognoscereCapture, CognoscereDepth } from "./cognoscere-args.ts";
 import type { CognoscereJobResult } from "./cognoscere-runner.ts";
+import type { CognoscereRuntimeConfig, CognoscereTracker } from "./cognoscere-tool.ts";
+
+/** Capture levels ordered from least to most permissive. */
+const RANKED_CAPTURES: readonly CognoscereCapture[] = ["none", "stage", "ingest"];
+
+/** Runtime config with the optional auto-escalation switch resolved at runtime. */
+export type EscalationConfig = CognoscereRuntimeConfig & { autoEscalate?: boolean };
+
+/** Inputs the escalation decision needs. */
+export interface EscalationInput {
+  /** Outcome of the completed research job. */
+  result: CognoscereJobResult;
+  /** Capture the caller originally asked for. */
+  requestedCapture: CognoscereCapture;
+  /** Resolved runtime config, including the capture ceiling. */
+  config: EscalationConfig;
+  /** Per-phase spawn bookkeeping and live children. */
+  tracker: CognoscereTracker;
+  /** Id of the child whose result is being judged, when it is still tracked. */
+  currentChildId?: string;
+}
+
+/** Planned outcome of the escalation check. */
+export interface EscalationDecision {
+  /** Whether to re-run the job at greater depth. */
+  escalate: boolean;
+  /** Depth the re-run would use. */
+  depth: CognoscereDepth;
+  /** Capture the re-run would be granted. */
+  capture: CognoscereCapture;
+  /** Human-readable justification, always present. */
+  reason: string;
+}
+
+/**
+ * Restore a requested capture under the configured ceiling.
+ *
+ * The ceiling wins: `ingest` degrades to `stage` when the ceiling is `stage`,
+ * and `stage` degrades to `none` when the ceiling is `none`.
+ *
+ * @param maxCapture - Highest capture the config allows.
+ * @param requested - Capture the caller asked for.
+ * @returns The requested capture clamped to the ceiling.
+ */
+export function restoredCapture(
+  maxCapture: CognoscereCapture,
+  requested: CognoscereCapture,
+): CognoscereCapture {
+  const ceiling = RANKED_CAPTURES.indexOf(maxCapture);
+  const wanted = RANKED_CAPTURES.indexOf(requested);
+  if (ceiling < 0) return "none";
+  if (wanted <= ceiling) return RANKED_CAPTURES[Math.max(0, wanted)];
+  return RANKED_CAPTURES[ceiling];
+}
+
+/**
+ * Plan the automatic depth escalation for a completed research job.
+ *
+ * Refuses when `cognoscere.autoEscalate` is false or the phase call cap is
+ * spent. Otherwise plans a re-run at {@link escalationDepth}, with the
+ * caller's capture restored under the configured ceiling and degraded to
+ * `none` while another research child is live.
+ *
+ * @param input - The result, request, config, tracker and current child id.
+ * @returns The escalation plan with an always-present reason.
+ */
+export function decideEscalation(input: EscalationInput): EscalationDecision {
+  const { result, requestedCapture, config, tracker, currentChildId } = input;
+  const capture = restoredCapture(config.maxCapture, requestedCapture);
+
+  if (config.autoEscalate === false) {
+    return {
+      escalate: false,
+      depth: result.depth,
+      capture,
+      reason: "cognoscere.autoEscalate is disabled, keeping the quick answer as-is",
+    };
+  }
+
+  const calls = tracker.calls[tracker.phase] ?? 0;
+  const cap = config.maxCallsPerPhase;
+  if (calls >= cap) {
+    return {
+      escalate: false,
+      depth: result.depth,
+      capture,
+      reason: `per-phase call cap reached (maxCallsPerPhase ${cap}, ${calls} used), keeping the quick answer as-is`,
+    };
+  }
+
+  const otherLiveChild = tracker.children.some((child) => child.id !== currentChildId);
+  const plannedCapture: CognoscereCapture = otherLiveChild ? "none" : capture;
+  const depth = escalationDepth(result.depth);
+  const childNote = otherLiveChild
+    ? `; capture degraded to none because another research child is live`
+    : `; capture ${plannedCapture}`;
+
+  return {
+    escalate: true,
+    depth,
+    capture: plannedCapture,
+    reason: `quick result needs a re-run at ${depth} depth${childNote}`,
+  };
+}
 
 /**
  * Decide whether a research job's result warrants a re-run at greater depth.
