@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import {
   decideEscalation,
   escalationDepth,
+  escalationMilestone,
   needsDepthEscalation,
   restoredCapture,
   type EscalationInput,
 } from "../extensions/cognoscere-escalate.ts";
 import type { CognoscereDepth, CognoscereCapture } from "../extensions/cognoscere-args.ts";
-import type { CognoscereJobResult } from "../extensions/cognoscere-runner.ts";
+import type { CognoscereJobResult, CognoscereMilestone } from "../extensions/cognoscere-runner.ts";
 import type { CognoscereReport } from "../extensions/cognoscere-report.ts";
 import type { CognoscereRuntimeConfig, CognoscereTracker } from "../extensions/cognoscere-tool.ts";
 
@@ -120,6 +121,39 @@ function escalation(overrides: Partial<EscalationInput> = {}): EscalationInput {
     ...overrides,
   };
 }
+
+describe("escalationMilestone", () => {
+  it("builds an escalate milestone naming the quick and standard depths", () => {
+    const milestone = escalationMilestone({
+      attempt: 2,
+      thinking: "high",
+      from: "quick",
+      to: "standard",
+    });
+    assert.equal(milestone.kind, "escalate");
+    assert.match(milestone.message, /quick/);
+    assert.match(milestone.message, /standard/);
+  });
+
+  it("passes the attempt number and thinking level through unchanged", () => {
+    const milestone = escalationMilestone({
+      attempt: 3,
+      thinking: "max",
+      from: "quick",
+      to: "standard",
+    });
+    assert.equal(milestone.attempt, 3);
+    assert.equal(milestone.thinking, "max");
+  });
+
+  it("is assignable to the runner's CognoscereMilestone union", () => {
+    const publish = (milestone: CognoscereMilestone): string => milestone.kind;
+    assert.equal(
+      publish(escalationMilestone({ attempt: 1, thinking: "medium", from: "quick", to: "standard" })),
+      "escalate",
+    );
+  });
+});
 
 describe("restoredCapture", () => {
   it("returns a capture inside the ceiling unchanged", () => {

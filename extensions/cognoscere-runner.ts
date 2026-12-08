@@ -43,7 +43,7 @@ export type CognoscereChild = Pick<
 export type CognoscereSpawn = (options: CognoscereSpawnOptions) => CognoscereChild;
 /** Progress milestone surfaced while a research job runs. */
 export interface CognoscereMilestone {
-  kind: "spawn" | "kb-miss" | "web-fallback" | "notes-staged" | "ingest" | "complete" | "retry" | "failed";
+  kind: "spawn" | "kb-miss" | "web-fallback" | "notes-staged" | "ingest" | "complete" | "retry" | "escalate" | "failed";
   attempt: number; thinking: string; message: string;
 }
 /** One research job request. */

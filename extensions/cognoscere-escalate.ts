@@ -1,6 +1,33 @@
 import type { CognoscereCapture, CognoscereDepth } from "./cognoscere-args.ts";
-import type { CognoscereJobResult } from "./cognoscere-runner.ts";
+import type { CognoscereJobResult, CognoscereMilestone } from "./cognoscere-runner.ts";
 import type { CognoscereRuntimeConfig, CognoscereTracker } from "./cognoscere-tool.ts";
+
+/** Inputs required to build an escalation milestone. */
+export interface EscalationMilestoneInput {
+  /** Attempt number the milestone belongs to. */
+  attempt: number;
+  /** Thinking level used by the escalated run. */
+  thinking: string;
+  /** Depth the quick run started from. */
+  from: CognoscereDepth;
+  /** Depth the escalated run uses. */
+  to: CognoscereDepth;
+}
+
+/**
+ * Build the milestone announced when cognoscere escalates its depth.
+ *
+ * @param input - Attempt, thinking level, and the from/to depths.
+ * @returns A milestone of kind "escalate" naming both depths.
+ */
+export function escalationMilestone(input: EscalationMilestoneInput): CognoscereMilestone {
+  return {
+    kind: "escalate",
+    attempt: input.attempt,
+    thinking: input.thinking,
+    message: `cognoscere escalated from ${input.from} to ${input.to} after a knowledge-base miss`,
+  };
+}
 
 /** Capture levels ordered from least to most permissive. */
 const RANKED_CAPTURES: readonly CognoscereCapture[] = ["none", "stage", "ingest"];
