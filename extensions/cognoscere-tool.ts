@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { effectiveCapture, resolveParadocsRoot, type CognoscereCapture, type CognoscereDepth } from "./cognoscere-args.ts";
-import { loadCognoscerePrompt, quickDepthHint, resolveCognoscereModelRef } from "./cognoscere-call.ts";
+import { loadCognoscerePrompt, resolveCognoscereModelRef } from "./cognoscere-call.ts";
 import {
   DEFAULT_COGNOSCERE_TIMEOUT_MS,
   runCognoscereJob,
@@ -341,9 +341,8 @@ export function cognoscereFailureResult(result: CognoscereJobResult): Cognoscere
   };
   if (result.finalText !== undefined) details.finalText = result.finalText;
   const base = result.error ?? "cognoscere produced no context";
-  const hint = quickDepthHint(result);
   return {
-    content: [{ type: "text", text: hint ? `${base}\n\n${hint}` : base }],
+    content: [{ type: "text", text: base }],
     details,
     isError: true,
   };
@@ -458,8 +457,7 @@ export function registerCognoscereTool(pi: ExtensionAPI): void {
         if (!result.ok || !result.context) {
           return cognoscereFailureResult(result);
         }
-        const hint = quickDepthHint(result);
-        return textResult(hint ? `${result.context}\n\n${hint}` : result.context);
+        return textResult(result.context);
       } finally {
         tracker.children = tracker.children.filter((child) => child.id !== childId);
         setStatus(undefined);

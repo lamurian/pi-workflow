@@ -3,15 +3,10 @@
 // research sequence and trailing report schema reach it every time.
 
 import { loadContent } from "./utils.ts";
-import type { CognoscereJobResult } from "./cognoscere-runner.ts";
 
 /** Content file holding the research sequence and report schema. */
 export const COGNOSCERE_PROMPT_FILE = "cognoscere-prompt.md";
 
-/** Hint appended when a `quick` (knowledge-base only) call came back weak. */
-export const QUICK_DEPTH_HINT =
-  'Hint: depth "quick" searches the knowledge base only (offline, no web fallback). ' +
-  'Re-run with depth: "standard" to allow web research and citations.';
 
 /**
  * Load the cognoscere child system prompt from content/.
@@ -23,20 +18,25 @@ export async function loadCognoscerePrompt(): Promise<string> {
 }
 
 /**
- * Suggest a `standard` re-run after a weak `quick` call.
+ * Explain why automatic depth escalation did not run for a quick call.
  *
- * `quick` depth is KB-only and offline, so a failure or a report without
- * citations may just mean the knowledge base had nothing; `standard` adds web
- * research and citations.
+ * The hint only states the reason; it never tells the caller to repeat the
+ * question at another depth.
  *
- * @param result - The finished research job result.
- * @returns The hint when the job was quick and weak, otherwise undefined.
+ * @param reason - Why escalation was skipped: `disabled` or `capped`.
+ * @returns A one-line note naming the cause, appended to the quick answer.
  */
-export function quickDepthHint(result: CognoscereJobResult): string | undefined {
-  if (result.depth !== "quick") return undefined;
-  const citations = result.report?.citations?.length ?? 0;
-  if (!result.ok || citations === 0) return QUICK_DEPTH_HINT;
-  return undefined;
+export function escalationSkippedHint(reason: "disabled" | "capped"): string {
+  if (reason === "disabled") {
+    return (
+      "Note: automatic depth escalation is disabled " +
+      "(cognoscere.autoEscalate is false in workflow.json), so this is the quick answer."
+    );
+  }
+  return (
+    "Note: automatic depth escalation was skipped because the per-phase cognoscere call cap " +
+    "is spent, so this is the quick answer."
+  );
 }
 
 /**

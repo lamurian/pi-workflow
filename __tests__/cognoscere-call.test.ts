@@ -2,38 +2,10 @@ import { describe, it } from "vitest";
 import assert from "node:assert/strict";
 import { buildCognoscereArgs } from "../extensions/cognoscere-args.ts";
 import {
+  escalationSkippedHint,
   loadCognoscerePrompt,
-  quickDepthHint,
-  QUICK_DEPTH_HINT,
   resolveCognoscereModelRef,
 } from "../extensions/cognoscere-call.ts";
-import type { CognoscereJobResult } from "../extensions/cognoscere-runner.ts";
-
-/** Build a job result with the given ok/depth and citation count. */
-function job(
-  ok: boolean,
-  depth: "quick" | "standard" | "deep",
-  citations = 0,
-): CognoscereJobResult {
-  return {
-    ok,
-    depth,
-    capture: "none",
-    attempts: 1,
-    thinking: "medium",
-    report: {
-      context: "ctx",
-      citations: Array.from({ length: citations }, (_, i) => ({ citekey: `k${i}` })),
-      kbHits: [],
-      webSources: [],
-      notesStaged: [],
-      ingested: [],
-      gaps: [],
-      confidence: "medium",
-      capture: "none",
-    },
-  };
-}
 
 describe("resolveCognoscereModelRef", () => {
   it("prefers the configured model over the session ref", () => {
@@ -49,28 +21,21 @@ describe("resolveCognoscereModelRef", () => {
   });
 });
 
-describe("quickDepthHint", () => {
-  it("names depth standard for a failed quick job", () => {
-    const hint = quickDepthHint(job(false, "quick"));
-    assert.equal(hint, QUICK_DEPTH_HINT);
-    assert.match(hint ?? "", /standard/);
+describe("escalationSkippedHint", () => {
+  it("names cognoscere.autoEscalate for the disabled reason", () => {
+    assert.match(escalationSkippedHint("disabled"), /cognoscere\.autoEscalate/);
   });
 
-  it("names depth standard for a successful quick job with zero citations", () => {
-    const hint = quickDepthHint(job(true, "quick", 0));
-    assert.equal(hint, QUICK_DEPTH_HINT);
-    assert.match(hint ?? "", /standard/);
+  it("names the per-phase call cap for the capped reason", () => {
+    assert.match(escalationSkippedHint("capped"), /per-phase.*call cap/i);
   });
 
-  it("returns undefined with at least one citation", () => {
-    assert.equal(quickDepthHint(job(true, "quick", 1)), undefined);
-  });
-
-  it("returns undefined for standard and deep jobs", () => {
-    assert.equal(quickDepthHint(job(false, "standard")), undefined);
-    assert.equal(quickDepthHint(job(true, "standard", 0)), undefined);
-    assert.equal(quickDepthHint(job(false, "deep")), undefined);
-    assert.equal(quickDepthHint(job(true, "deep", 0)), undefined);
+  it("carries no instruction to re-run the question at another depth", () => {
+    for (const reason of ["disabled", "capped"] as const) {
+      const hint = escalationSkippedHint(reason);
+      assert.doesNotMatch(hint, /re-?run/i);
+      assert.doesNotMatch(hint, /standard/i);
+    }
   });
 });
 
