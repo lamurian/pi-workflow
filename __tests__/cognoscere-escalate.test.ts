@@ -294,4 +294,57 @@ describe("runWithEscalation", () => {
     assert.equal(milestones.length, 1);
     assert.equal(milestones[0]?.kind, "escalate");
   });
+
+  it("runs a single job and returns the quick context unchanged when no escalation is needed", async () => {
+    const runs: CognoscereJobOptions[] = [];
+    const milestones: CognoscereMilestone[] = [];
+    const run = async (options: CognoscereJobOptions): Promise<CognoscereJobResult> => {
+      runs.push(options);
+      return job(true, "quick", 2, 2, "high");
+    };
+    const outcome = await runWithEscalation({
+      jobOptions: jobOptions(),
+      depth: "quick",
+      capture: "none",
+      requestedCapture: "ingest",
+      config: config("ingest"),
+      tracker: tracker(),
+      currentChildId: "c1",
+      run,
+      onMilestone: (milestone) => milestones.push(milestone),
+    });
+
+    assert.equal(runs.length, 1);
+    assert.equal(outcome.result.depth, "quick");
+    assert.equal(outcome.note, undefined);
+    assert.equal(outcome.escalated, undefined);
+    assert.equal(milestones.length, 0);
+  });
+
+  it("runs a single job and returns the quick context with a warning note naming the skip reason when escalation is refused", async () => {
+    const runs: CognoscereJobOptions[] = [];
+    const milestones: CognoscereMilestone[] = [];
+    const run = async (options: CognoscereJobOptions): Promise<CognoscereJobResult> => {
+      runs.push(options);
+      return job(true, "quick", 0);
+    };
+    const outcome = await runWithEscalation({
+      jobOptions: jobOptions(),
+      depth: "quick",
+      capture: "none",
+      requestedCapture: "ingest",
+      config: config("ingest", false),
+      tracker: tracker(),
+      currentChildId: "c1",
+      run,
+      onMilestone: (milestone) => milestones.push(milestone),
+    });
+
+    assert.equal(runs.length, 1);
+    assert.equal(outcome.result.depth, "quick");
+    assert.equal(outcome.escalated, undefined);
+    assert.match(outcome.note ?? "", /escalation skipped/);
+    assert.match(outcome.note ?? "", /autoEscalate/);
+    assert.equal(milestones.length, 0);
+  });
 });
